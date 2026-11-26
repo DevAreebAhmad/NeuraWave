@@ -65,3 +65,28 @@ def test_simulator_motion_raises_variance():
     amp = amplitudes(np.stack([f.iq for f in frames]))
     empty, walking = amp[:300], amp[300:]
     assert walking.std(axis=0).mean() > 3 * empty.std(axis=0).mean()
+
+
+def test_motion_index_separates_still_and_moving():
+    from neurawave.features import motion_index
+    sim = Simulator(schedule=[("empty", 1), ("walking", 1)], loop=False, drop_prob=0)
+    amp = amplitudes(np.stack([f.iq for f in sim.frames(realtime=False)]))
+    assert motion_index(amp[100:]) > 3 * motion_index(amp[:100])
+    assert motion_index(np.full((100, 52), 20.0)) == 0.0
+
+
+def test_shape_splitter_separates_two_alternating_shapes():
+    from neurawave.features import motion_index
+    from neurawave.preprocess import ShapeSplitter
+    rng = np.random.default_rng(1)
+    shape_a = 20 + 8 * np.sin(np.linspace(0, 6, 52))
+    shape_b = 20 + 8 * np.cos(np.linspace(0, 9, 52))
+    which = rng.integers(0, 2, 600)
+    amp = np.where(which[:, None] == 0, shape_a, shape_b) + rng.normal(0, 0.5, (600, 52))
+    splitter = ShapeSplitter()
+    labels = [splitter.label(row) for row in amp]
+    assert labels[:200] == [None] * 200
+    got = np.array(labels[200:])
+    truth = which[200:]
+    assert np.all(got == truth) or np.all(got == 1 - truth)
+    assert motion_index(amp[200:][got == 0]) < 0.3 * motion_index(amp[200:])

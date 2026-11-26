@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NeuraWave Live</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f7;
+  --surface-1: #fcfcfb;
+  --text-primary: #0b0b0b;
+  --text-secondary: #52514e;
+  --muted: #898781;
+  --grid: #e1e0d9;
+  --axis: #c3c2b7;
+  --border: rgba(11, 11, 11, 0.10);
+  --series-1: #2a78d6;
+  --good: #0ca30c;
+  --warning: #fab219;
+  --serious: #ec835a;
+  --critical: #d03b3b;
+  --tooltip-bg: #0b0b0b;
+  --tooltip-text: #f0efec;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --page: #0d0d0d;
+    --surface-1: #1a1a19;
+    --text-primary: #f0efec;
+    --text-secondary: #c3c2b7;
+    --grid: #2c2c2a;
+    --axis: #383835;
+    --border: rgba(255, 255, 255, 0.10);
+    --series-1: #3987e5;
+    --tooltip-bg: #f0efec;
+    --tooltip-text: #0b0b0b;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0d0d0d;
+  --surface-1: #1a1a19;
+  --text-primary: #f0efec;
+  --text-secondary: #c3c2b7;
+  --grid: #2c2c2a;
+  --axis: #383835;
+  --border: rgba(255, 255, 255, 0.10);
+  --series-1: #3987e5;
+  --tooltip-bg: #f0efec;
+  --tooltip-text: #0b0b0b;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--page); color: var(--text-primary);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+main { max-width: 1200px; margin: 0 auto; padding: 20px 16px 40px; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px; }
+h1 { font-size: 20px; margin: 0; font-weight: 650; }
+.source { color: var(--text-secondary); font-size: 13px; }
+.pill {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 12px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--surface-1); font-weight: 600; font-size: 13px;
+}
+.pill .icon { font-size: 12px; }
+.detail { width: 100%; color: var(--text-secondary); font-size: 13px; min-height: 1.2em; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tile, .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; }
+.tile { padding: 12px 14px; }
+.tile .label { color: var(--text-secondary); font-size: 12px; }
+.tile .value { font-size: 24px; font-weight: 650; margin-top: 2px; }
+.tile .unit { font-size: 13px; color: var(--text-secondary); font-weight: 400; margin-left: 2px; }
+.tile .flag { font-size: 12px; margin-top: 2px; min-height: 1.2em; color: var(--text-secondary); }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.card { padding: 14px 16px 12px; position: relative; }
+.card.wide { grid-column: 1 / -1; }
+.card h2 { font-size: 15px; margin: 0; font-weight: 650; }
+.card .sub { color: var(--text-secondary); font-size: 13px; margin: 2px 0 10px; }
+.hero { display: flex; align-items: baseline; gap: 6px; margin: 0 0 6px; }
+.hero .num { font-size: 40px; font-weight: 650; line-height: 1; }
+.hero .unit { color: var(--text-secondary); font-size: 16px; }
+canvas { display: block; width: 100%; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; color: var(--text-secondary); font-size: 12px; margin-bottom: 6px; align-items: center; }
+.legend .sw { display: inline-block; width: 16px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 6px; }
+.legend .ramp { display: inline-block; width: 120px; height: 8px; border-radius: 4px; vertical-align: middle; margin: 0 6px; }
+.tooltip {
+  position: absolute; pointer-events: none; background: var(--tooltip-bg); color: var(--tooltip-text);
+  padding: 6px 8px; border-radius: 6px; font-size: 12px; white-space: nowrap; display: none; z-index: 2;
+}
+.logs {
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text-secondary);
+  max-height: 220px; overflow: auto; margin: 0; padding: 0; list-style: none; word-break: break-all;
+}
+details { margin-top: 8px; color: var(--text-secondary); font-size: 13px; }
+table { border-collapse: collapse; margin-top: 6px; font-variant-numeric: tabular-nums; }
+td, th { padding: 2px 12px 2px 0; text-align: left; font-weight: 400; }
+th { color: var(--muted); }
+@media (max-width: 760px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>NeuraWave · Live CSI</h1>
+    <span class="source" id="source"></span>
+    <span class="pill" id="pill"><span class="icon" id="pill-icon">◌</span><span id="pill-text">Connecting</span></span>
+    <div class="detail" id="detail"></div>
+  </header>
+
+  <section class="tiles" aria-label="Link health">
+    <div class="tile"><div class="label">Packet rate</div><div class="value"><span id="t-rate">–</span><span class="unit">/s</span></div><div class="flag" id="f-rate">Target 100</div></div>
+    <div class="tile"><div class="label">Packet loss</div><div class="value"><span id="t-loss">–</span><span class="unit">%</span></div><div class="flag" id="f-loss">Target ≤ 5%</div></div>
+    <div class="tile"><div class="label">Signal strength</div><div class="value"><span id="t-rssi">–</span><span class="unit">dBm</span></div><div class="flag"></div></div>
+    <div class="tile"><div class="label">Wi-Fi channel</div><div class="value"><span id="t-ch">–</span></div><div class="flag"></div></div>
+    <div class="tile"><div class="label">Frames received</div><div class="value"><span id="t-frames">–</span></div><div class="flag"></div></div>
+    <div class="tile"><div class="label">Corrupted frames</div><div class="value"><span id="t-crc">–</span></div><div class="flag">Boot noise can add 1</div></div>
+  </section>
+
+  <section class="grid">
+    <div class="card wide">
+      <h2>Motion index</h2>
+      <p class="sub">How much the signal changed over the last second. Rises when someone moves near the link. It is a signal check, not a presence detector. In router mode it follows one of the router&rsquo;s two transmit paths, about half the packets.</p>
+      <div class="hero"><span class="num" id="motion-now">–</span><span class="unit">%</span></div>
+      <canvas id="motion" height="180" aria-label="Motion index over the last 60 seconds"></canvas>
+      <details>
+        <summary>Latest readings as a table</summary>
+        <table><thead><tr><th>Seconds ago</th><th>Motion index (%)</th></tr></thead><tbody id="motion-table"></tbody></table>
+      </details>
+    </div>
+
+    <div class="card wide">
+      <h2>Signal change per subcarrier</h2>
+      <p class="sub">Last 20 seconds, newest on the right. Each row is one of the 52 subcarriers; its colour shows how far its amplitude moved from its usual level, as a share of the room's overall signal level (scale below).</p>
+      <div class="legend">Change from usual level <span>0%</span><span class="ramp" id="ramp"></span><span>30% or more</span></div>
+      <canvas id="heat" height="260" aria-label="Heatmap of amplitude change for 52 subcarriers over 20 seconds"></canvas>
+    </div>
+
+    <div class="card">
+      <h2>Amplitude across subcarriers</h2>
+      <p class="sub">The latest reading against the usual level over the last 20 seconds.</p>
+      <div class="legend">
+        <span><span class="sw" id="sw-now"></span>Now</span>
+        <span><span class="sw" style="border-top-style:dashed" id="sw-typ"></span>Usual (last 20 s)</span>
+      </div>
+      <canvas id="spectrum" height="200" aria-label="Amplitude for each subcarrier"></canvas>
+    </div>
+
+    <div class="card">
+      <h2>Board log</h2>
+      <p class="sub">Messages printed by the ESP32 between CSI frames.</p>
+      <ul class="logs" id="logs"></ul>
+    </div>
+  </section>
+  <div class="tooltip" id="tip"></div>
+</main>
+
+<script>
+"use strict";
+// ?theme=dark or ?theme=light overrides the system setting.
+const themeParam = new URLSearchParams(location.search).get("theme");
+if (themeParam === "dark" || themeParam === "light") document.documentElement.dataset.theme = themeParam;
+const HEAT_SECONDS = 20, MOTION_SECONDS = 60, MAX_CHANGE = 0.30;
+// Sequential blue ramp, steps 100 -> 700 (reference palette).
+const RAMP = ["#cde2fb","#b7d3f6","#9ec5f4","#86b6ef","#6da7ec","#5598e7","#3987e5",
+              "#2a78d6","#256abf","#1c5cab","#184f95","#104281","#0d366b"];
+const S = { sub: [], rows: [], motion: [], logs: [], dirty: true, offset: 0 };
+const $ = id => document.getElementById(id);
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const isDark = () => css("--surface-1").toLowerCase() === "#1a1a19";
+
+// ---- data -------------------------------------------------------------------
+const es = new EventSource("/stream");
+es.addEventListener("meta", e => { S.sub = JSON.parse(e.data).subcarriers; });
+es.onmessage = e => {
+  const d = JSON.parse(e.data);
+  S.rows.push(...d.rows);
+  S.motion.push(...d.motion);
+  if (S.rows.length > 25 * HEAT_SECONDS) S.rows.splice(0, S.rows.length - 25 * HEAT_SECONDS);
+  if (S.motion.length > 10 * MOTION_SECONDS) S.motion.splice(0, S.motion.length - 10 * MOTION_SECONDS);
+  // Align the browser clock with the server's timestamps.
+  const last = S.rows.at(-1) || S.motion.at(-1);
+  if (last) S.offset = Date.now() / 1000 - last[0];
+  for (const line of d.logs) addLog(line);
+  setStatus(d.status, d.detail);
+  $("source").textContent = d.source;
+  setStats(d.stats || {});
+  S.dirty = true;
+};
+es.onerror = () => setStatus("viewer-lost", "Lost contact with nw-live. Is it still running?");
+
+const now = () => Date.now() / 1000 - S.offset;
+
+function setStatus(status, detail) {
+  const map = {
+    streaming: ["●", "Streaming", "--good"],
+    starting: ["◌", "Starting", "--warning"],
+    disconnected: ["✕", "Disconnected", "--critical"],
+    ended: ["■", "Recording ended", "--muted"],
+    "viewer-lost": ["✕", "Viewer offline", "--critical"],
+  };
+  const [icon, text, color] = map[status] || ["◌", status, "--muted"];
+  $("pill-icon").textContent = icon;
+  $("pill-icon").style.color = `var(${color})`;
+  $("pill-text").textContent = text;
+  $("detail").textContent = detail || "";
+}
+
+function setStats(s) {
+  const set = (id, v) => { $(id).textContent = v ?? "–"; };
+  set("t-rate", s.rate); set("t-loss", s.loss?.toFixed(1)); set("t-rssi", s.rssi);
+  set("t-ch", s.channel); set("t-frames", s.frames?.toLocaleString()); set("t-crc", s.crc);
+  flag("f-rate", s.rate === undefined ? null : s.rate >= 90, "Target 100");
+  if (s.kept !== undefined) $("f-rate").innerHTML += ` · ${s.kept}/s used`;
+  flag("f-loss", s.loss === undefined ? null : s.loss <= 5, "Target ≤ 5%");
+}
+function flag(id, ok, target) {
+  const el = $(id);
+  if (ok === null) { el.textContent = target; return; }
+  el.innerHTML = ok
+    ? `<span style="color:var(--good)">✓</span> Meets target`
+    : `<span style="color:var(--serious)">▲</span> Below target`;
+}
+
+function addLog(line) {
+  const ul = $("logs");
+  const stick = ul.scrollTop + ul.clientHeight >= ul.scrollHeight - 4;
+  const li = document.createElement("li");
+  li.textContent = line;
+  ul.appendChild(li);
+  while (ul.children.length > 200) ul.firstChild.remove();
+  if (stick) ul.scrollTop = ul.scrollHeight;
+}
+
+// ---- drawing helpers ----------------------------------------------------------
+function setup(canvas) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = Number(canvas.getAttribute("height"));
+  if (canvas.width !== Math.round(w * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); canvas.style.height = h + "px"; }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  ctx.font = "12px system-ui, -apple-system, 'Segoe UI', sans-serif";
+  return { ctx, w, h };
+}
+function niceMax(v) {
+  if (v <= 0) return 1;
+  const p = Math.pow(10, Math.floor(Math.log10(v))), m = v / p;
+  return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p;
+}
+function yAxis(ctx, area, max, unit) {
+  ctx.strokeStyle = css("--grid"); ctx.fillStyle = css("--muted"); ctx.lineWidth = 1;
+  ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  for (let i = 0; i <= 4; i++) {
+    const v = max * i / 4, y = area.y + area.h - area.h * i / 4;
+    ctx.beginPath(); ctx.moveTo(area.x, Math.round(y) + 0.5); ctx.lineTo(area.x + area.w, Math.round(y) + 0.5); ctx.stroke();
+    ctx.fillText((Number.isInteger(v) ? v : v.toFixed(1)) + unit, area.x - 6, y);
+  }
+}
+function median(values) {
+  const s = values.slice().sort((a, b) => a - b), m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+function rampColor(frac) {
+  const ramp = isDark() ? RAMP.slice().reverse() : RAMP;
+  const i = Math.max(0, Math.min(ramp.length - 1, Math.round(frac * (ramp.length - 1))));
+  return ramp[i];
+}
+function percentile(values, q) {
+  if (!values.length) return 0;
+  const s = values.slice().sort((a, b) => a - b);
+  return s[Math.min(s.length - 1, Math.floor(q * s.length))];
+}
+
+// ---- charts -------------------------------------------------------------------
+let typical = [];  // per-subcarrier median over the visible rows
+const hover = { motion: null, heat: null, spectrum: null };
+
+function drawMotion() {
+  const { ctx, w, h } = setup($("motion"));
+  const area = { x: 44, y: 8, w: w - 56, h: h - 30 };
+  const t1 = now(), t0 = t1 - MOTION_SECONDS;
+  const pts = S.motion.filter(p => p[0] >= t0);
+  const vals = pts.map(p => p[1]);
+  const quiet = percentile(vals, 0.1);
+  const max = niceMax(Math.max(5, ...vals, quiet * 3));
+  yAxis(ctx, area, max, "%");
+  ctx.fillStyle = css("--muted"); ctx.textBaseline = "top";
+  for (const s of [60, 45, 30, 15, 0]) {
+    const x = area.x + area.w * (1 - s / MOTION_SECONDS);
+    ctx.textAlign = s === 0 ? "right" : s === 60 ? "left" : "center";
+    ctx.fillText(s === 0 ? "now" : `${s} s ago`, x, area.y + area.h + 8);
+  }
+  const X = t => area.x + area.w * (t - t0) / MOTION_SECONDS;
+  const Y = v => area.y + area.h - area.h * Math.min(v, max) / max;
+  if (vals.length > 10) {
+    ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = css("--text-secondary"); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(area.x, Y(quiet)); ctx.lineTo(area.x + area.w, Y(quiet)); ctx.stroke(); ctx.restore();
+    ctx.fillStyle = css("--text-secondary"); ctx.textAlign = "left"; ctx.textBaseline = "bottom";
+    ctx.fillText(`quiet level ${quiet.toFixed(1)}%`, area.x + 4, Y(quiet) - 3);
+  }
+  if (pts.length > 1) {
+    ctx.strokeStyle = css("--series-1"); ctx.lineWidth = 2; ctx.lineJoin = "round";
+    ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1]))); ctx.stroke();
+  }
+  $("motion-now").textContent = vals.length ? vals.at(-1).toFixed(1) : "–";
+  $("motion-table").innerHTML = pts.slice(-10).reverse()
+    .map(p => `<tr><td>${(t1 - p[0]).toFixed(1)}</td><td>${p[1].toFixed(2)}</td></tr>`).join("");
+  if (hover.motion && pts.length) {
+    const t = t0 + (hover.motion.x - area.x) / area.w * MOTION_SECONDS;
+    const p = pts.reduce((a, b) => Math.abs(b[0] - t) < Math.abs(a[0] - t) ? b : a);
+    crosshair(ctx, area, X(p[0]), Y(p[1]));
+    tip($("motion"), X(p[0]), Y(p[1]), `${(t1 - p[0]).toFixed(1)} s ago · <b>${p[1].toFixed(2)}%</b>`);
+  }
+}
+
+function drawHeat() {
+  const { ctx, w, h } = setup($("heat"));
+  const n = S.sub.length || 52;
+  const area = { x: 44, y: 4, w: w - 56, h: h - 26 };
+  const t1 = now(), t0 = t1 - HEAT_SECONDS;
+  const rows = S.rows.filter(r => r[0] >= t0);
+  typical = rows.length ? Array.from({ length: n }, (_, j) => median(rows.map(r => r[j + 1]))) : [];
+  // Change is measured against the room's overall signal level, not each
+  // subcarrier's own level, so subcarriers sitting in a fade do not blow up.
+  const level = typical.length ? typical.reduce((a, b) => a + b, 0) / n : 1;
+  const cellH = area.h / n;
+  const X = t => area.x + area.w * (t - t0) / HEAT_SECONDS;
+  rows.forEach((r, i) => {
+    // Each column runs to the next one, so uneven packet timing leaves no gaps.
+    const x0 = X(r[0]), x1 = i + 1 < rows.length ? X(rows[i + 1][0]) : area.x + area.w;
+    for (let j = 0; j < n; j++) {
+      const change = Math.abs(r[j + 1] - typical[j]) / Math.max(level, 1e-3);
+      ctx.fillStyle = rampColor(Math.min(change, MAX_CHANGE) / MAX_CHANGE);
+      ctx.fillRect(x0, area.y + j * cellH, Math.max(1, x1 - x0) + 0.5, cellH + 0.5);
+    }
+  });
+  ctx.fillStyle = css("--muted"); ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  S.sub.forEach((k, j) => { if ([-26, -13, 13, 26].includes(k)) ctx.fillText(k, area.x - 6, area.y + (j + 0.5) * cellH); });
+  ctx.textBaseline = "top";
+  for (const s of [20, 15, 10, 5, 0]) {
+    const x = area.x + area.w * (1 - s / HEAT_SECONDS);
+    ctx.textAlign = s === 0 ? "right" : s === 20 ? "left" : "center";
+    ctx.fillText(s === 0 ? "now" : `${s} s ago`, x, area.y + area.h + 6);
+  }
+  if (hover.heat && rows.length) {
+    const t = t0 + (hover.heat.x - area.x) / area.w * HEAT_SECONDS;
+    const j = Math.max(0, Math.min(n - 1, Math.floor((hover.heat.y - area.y) / cellH)));
+    const r = rows.reduce((a, b) => Math.abs(b[0] - t) < Math.abs(a[0] - t) ? b : a);
+    const change = 100 * (r[j + 1] - typical[j]) / Math.max(level, 1e-3);
+    const ri = rows.indexOf(r), hx0 = X(r[0]), hx1 = ri + 1 < rows.length ? X(rows[ri + 1][0]) : area.x + area.w;
+    ctx.strokeStyle = css("--text-primary"); ctx.lineWidth = 1;
+    ctx.strokeRect(hx0, area.y + j * cellH, Math.max(2, hx1 - hx0), cellH);
+    tip($("heat"), hover.heat.x, hover.heat.y,
+      `Subcarrier ${S.sub[j]} · ${(t1 - r[0]).toFixed(1)} s ago<br>Amplitude ${r[j + 1].toFixed(1)}, usual ${typical[j].toFixed(1)} · <b>${change >= 0 ? "+" : ""}${change.toFixed(0)}%</b> of signal level`);
+  }
+}
+
+function drawSpectrum() {
+  const { ctx, w, h } = setup($("spectrum"));
+  const area = { x: 36, y: 8, w: w - 48, h: h - 30 };
+  const last = S.rows.at(-1);
+  const n = S.sub.length || 52;
+  const cur = last ? last.slice(1) : [];
+  const max = niceMax(Math.max(10, ...cur, ...typical) * 1.1);
+  yAxis(ctx, area, max, "");
+  const X = j => area.x + area.w * j / (n - 1);
+  const Y = v => area.y + area.h - area.h * v / max;
+  ctx.fillStyle = css("--muted"); ctx.textBaseline = "top";
+  S.sub.forEach((k, j) => { if ([-26, -13, 13, 26].includes(k)) { ctx.textAlign = "center"; ctx.fillText(k, X(j), area.y + area.h + 6); } });
+  const line = (vals, color, dashed) => {
+    if (vals.length < 2) return;
+    ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineJoin = "round";
+    if (dashed) ctx.setLineDash([5, 4]);
+    ctx.beginPath(); vals.forEach((v, j) => j ? ctx.lineTo(X(j), Y(v)) : ctx.moveTo(X(j), Y(v))); ctx.stroke(); ctx.restore();
+  };
+  line(typical, css("--text-secondary"), true);
+  line(cur, css("--series-1"), false);
+  $("sw-now").style.borderTopColor = css("--series-1");
+  $("sw-typ").style.borderTopColor = css("--text-secondary");
+  if (hover.spectrum && cur.length) {
+    const j = Math.max(0, Math.min(n - 1, Math.round((hover.spectrum.x - area.x) / area.w * (n - 1))));
+    crosshair(ctx, area, X(j), Y(cur[j]));
+    tip($("spectrum"), X(j), Y(cur[j]), `Subcarrier ${S.sub[j]}<br>Now <b>${cur[j].toFixed(1)}</b> · usual ${(typical[j] ?? 0).toFixed(1)}`);
+  }
+}
+
+function crosshair(ctx, area, x, y) {
+  ctx.strokeStyle = css("--axis"); ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(Math.round(x) + 0.5, area.y); ctx.lineTo(Math.round(x) + 0.5, area.y + area.h); ctx.stroke();
+  ctx.fillStyle = css("--series-1"); ctx.strokeStyle = css("--surface-1"); ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(x, y, 4, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+}
+
+const tipEl = $("tip");
+function tip(canvas, x, y, html) {
+  const box = canvas.getBoundingClientRect(), page = document.querySelector("main").getBoundingClientRect();
+  tipEl.innerHTML = html; tipEl.style.display = "block";
+  let left = box.left - page.left + x + 12, top = box.top - page.top + y - 36;
+  if (left + tipEl.offsetWidth > page.width - 8) left -= tipEl.offsetWidth + 24;
+  tipEl.style.left = left + "px"; tipEl.style.top = Math.max(0, top) + "px";
+}
+for (const id of ["motion", "heat", "spectrum"]) {
+  const c = $(id);
+  c.addEventListener("pointermove", e => { const r = c.getBoundingClientRect(); hover[id] = { x: e.clientX - r.left, y: e.clientY - r.top }; S.dirty = true; });
+  c.addEventListener("pointerleave", () => { hover[id] = null; tipEl.style.display = "none"; S.dirty = true; });
+}
+
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+  const r = isDark() ? RAMP.slice().reverse() : RAMP;
+  $("ramp").style.background = `linear-gradient(90deg, ${r[0]}, ${r[6]}, ${r[12]})`;
+  S.dirty = true;
+});
+$("ramp").style.background = (() => { const r = isDark() ? RAMP.slice().reverse() : RAMP; return `linear-gradient(90deg, ${r[0]}, ${r[6]}, ${r[12]})`; })();
+addEventListener("resize", () => { S.dirty = true; });
+
+(function frame() {
+  if (S.dirty) {
+    S.dirty = false;
+    if (!hover.motion && !hover.heat && !hover.spectrum) tipEl.style.display = "none";
+    drawHeat(); drawMotion(); drawSpectrum();
+  }
+  requestAnimationFrame(frame);
+})();
+setInterval(() => { S.dirty = true; }, 250);  // keep the time axes moving
+</script>
+</body>
+</html>

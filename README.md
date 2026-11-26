@@ -47,8 +47,29 @@ uv run nw-capture --port /dev/ttyUSB0 --seconds 60 --out data/raw/A-empty-01 --l
 uv run nw-capture --sim          # no hardware: synthetic CSI, development only
 ```
 
-`motion` is the spread of the mean amplitude over the last second; it rises when
-someone moves near the link.
+`motion %` is the motion index: each subcarrier's fluctuation over the last second
+relative to its level, averaged. An empty room sits at a steady floor (about 4–6%
+in router mode); movement near the link raises it.
+
+## Live viewer
+
+```
+uv run nw-live --port /dev/ttyACM0     # opens http://127.0.0.1:8050
+uv run nw-live --file data/raw/bench-static-01.nwraw
+```
+
+Link health, the motion index over 60 s, a per-subcarrier change heatmap over
+20 s, the amplitude profile, and the board's log. Add `?theme=dark` or
+`?theme=light` to the URL to override the system theme.
+
+## Router mode caveat
+
+In router mode the router's replies arrive with two different channel shapes,
+about half each, in random order (most likely the router alternating transmit
+antennas). Mixed, they read as constant motion (about 29% in an empty room
+instead of about 9%). `preprocess.ShapeSplitter` learns the two shapes and the
+tools follow one of them. Our own single-antenna transmitter avoids this, so
+router-mode recordings are for pipeline development, not the training dataset.
 
 ## External data
 

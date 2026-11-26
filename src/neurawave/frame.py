@@ -25,7 +25,8 @@ FLAG_HT = 0x02
 FLAG_HT40 = 0x04
 
 _MAX_LOG_LINE = 512
-_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+# Terminal escape sequences and control bytes (the ESP32 ROM prints some at boot).
+_CONTROL = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|[\x00-\x08\x0b-\x1f\x7f\ufffd]")
 
 
 def crc16(data: bytes) -> int:
@@ -132,7 +133,7 @@ class FrameDecoder:
         self.skipped_bytes += n
         *lines, rest = self._text.split(b"\n")
         for line in lines:
-            text = _ANSI.sub("", line.decode("utf-8", "replace")).strip()
+            text = _CONTROL.sub("", line.decode("utf-8", "replace")).strip()
             if text:
                 self._logs.append(text)
         self._text = bytearray(rest[-_MAX_LOG_LINE:])

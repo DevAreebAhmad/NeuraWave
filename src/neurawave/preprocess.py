@@ -92,3 +92,56 @@ def resample_uniform(ts_us: np.ndarray, x: np.ndarray,
     x = np.asarray(x)[idx]
     grid = np.arange(0.0, t[-1], 1.0 / rate_hz)
     return grid, interp1d(t, x, axis=0, assume_sorted=True)(grid).astype(np.float32)
+
+
+class ShapeSplitter:
+    """Separate router-mode packets by the channel shape they arrive with.
+
+    In router mode the router's replies come in two distinct shapes across the
+    subcarriers, about half each and in no fixed order (most likely the router
+    alternating transmit antennas). Mixed together they look like constant
+    movement. The splitter learns the shapes from the first `warmup` packets
+    with k-means on level-normalised amplitude, then labels each packet and
+    slowly tracks drift. Label 0 is the shape seen most during warmup.
+
+    Not needed with our own single-antenna transmitter. Which shape gets label 0
+    can differ between sessions, so router-mode recordings are for pipeline
+    development, not the training dataset.
+    """
+
+    def __init__(self, n_shapes: int = 2, warmup: int = 200, drift: float = 0.01) -> None:
+        self.n_shapes = n_shapes
+        self.warmup = warmup
+        self.drift = drift
+        self.centroids: np.ndarray | None = None
+        self._pending: list[np.ndarray] = []
+
+    @staticmethod
+    def _normalise(amp: np.ndarray) -> np.ndarray:
+        return amp / np.maximum(amp.mean(axis=-1, keepdims=True), 1e-3)
+
+    def fit(self, amp: np.ndarray, iterations: int = 25, seed: int = 0) -> np.ndarray:
+        """Learn the shapes from (n_frames, n_sub) amplitude; returns their labels."""
+        x = self._normalise(np.asarray(amp, dtype=np.float32))
+        rng = np.random.default_rng(seed)
+        centroids = x[rng.choice(len(x), self.n_shapes, replace=False)]
+        for _ in range(iterations):
+            labels = ((x[:, None, :] - centroids[None]) ** 2).sum(-1).argmin(1)
+            centroids = np.stack([x[labels == k].mean(0) if np.any(labels == k) else centroids[k]
+                                  for k in range(self.n_shapes)])
+        order = np.argsort(-np.bincount(labels, minlength=self.n_shapes))
+        self.centroids = centroids[order]
+        return np.argsort(order)[labels]
+
+    def label(self, amp_row: np.ndarray) -> int | None:
+        """Label one packet; None until the warmup packets have been seen."""
+        if self.centroids is None:
+            self._pending.append(np.asarray(amp_row, dtype=np.float32))
+            if len(self._pending) >= self.warmup:
+                self.fit(np.stack(self._pending))
+                self._pending.clear()
+            return None
+        x = self._normalise(np.asarray(amp_row, dtype=np.float32))
+        k = int(((self.centroids - x) ** 2).sum(-1).argmin())
+        self.centroids[k] += self.drift * (x - self.centroids[k])
+        return k

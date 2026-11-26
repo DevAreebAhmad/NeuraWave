@@ -17,7 +17,9 @@ from pathlib import Path
 
 import numpy as np
 
+from ..features import motion_index
 from ..frame import LinkStats
+from ..preprocess import ShapeSplitter
 from ..sources import FileSource, SerialSource, Simulator
 from ..subcarriers import amplitudes
 
@@ -54,27 +56,31 @@ def main(argv: list[str] | None = None) -> int:
     started_at = datetime.now(timezone.utc)
     last_print = started
     second: list = []
-    recent_mean: deque[float] = deque(maxlen=100)
+    recent: deque[np.ndarray] = deque(maxlen=50)  # last second of the followed shape
+    splitter = ShapeSplitter()  # router mode: follow one transmit path
     total = 0
 
     def on_log(line: str) -> None:
         print(f"  [board] {line}", flush=True)
 
-    print("time    rate Hz  loss    rssi  ch  sub  crc  motion", flush=True)
+    print("Waiting for CSI (the board restarts when the port opens and takes a few seconds to join Wi-Fi)...", flush=True)
+    print("time    rate Hz  loss    rssi  ch  sub  crc  motion %", flush=True)
     try:
         for frame in source.frames(raw_sink=raw, on_log=on_log):
+            now = time.monotonic()
+            if total == 0:
+                last_print = now
             link.update(frame.seq)
             second.append(frame)
             total += 1
-            now = time.monotonic()
             if now - last_print >= 1.0:
-                iq = np.stack([f.iq[:128] for f in second if len(f.iq) >= 128]) if second else None
-                motion = 0.0
-                if iq is not None and len(iq):
-                    amp = amplitudes(iq, [f.first_word_invalid for f in second if len(f.iq) >= 128])
-                    recent_mean.extend(amp.mean(axis=1))
-                    # Spread of the mean amplitude over the last second: rises with movement.
-                    motion = float(np.std(np.fromiter(recent_mean, float)))
+                full = [f for f in second if len(f.iq) >= 128]
+                if full:
+                    for row in amplitudes(np.stack([f.iq for f in full]),
+                                          [f.first_word_invalid for f in full]):
+                        if splitter.label(row) == 0:
+                            recent.append(row)
+                motion = motion_index(np.stack(recent)) if len(recent) > 1 else 0.0
                 last = second[-1]
                 crc = getattr(source, "decoder", None)
                 print(f"{now - started:6.1f}s {len(second) / (now - last_print):7.1f}  "
