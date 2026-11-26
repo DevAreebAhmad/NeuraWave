@@ -1,0 +1,23 @@
+menu "NeuraWave receiver"
+
+    config NW_WIFI_SSID
+        string "Wi-Fi SSID"
+        default "neurawave"
+        help
+            Network to join. Put real credentials in sdkconfig.secrets (not committed).
+
+    config NW_WIFI_PASSWORD
+        string "Wi-Fi password"
+        default ""
+
+    config NW_NODE_ID
+        int "Receiver node ID"
+        range 0 255
+        default 1
+
+    config NW_PING_HZ
+        int "Ping rate to the gateway (Hz)"
+        range 10 500
+        default 100
+
+endmenu

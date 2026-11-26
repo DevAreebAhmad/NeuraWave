@@ -1,0 +1,2 @@
+# ESP32-S3: console on the built-in USB Serial/JTAG port (baud rate does not apply).
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y

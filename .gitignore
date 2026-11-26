@@ -1,0 +1,19 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Data: recordings and downloaded datasets stay local
+data/
+
+# ESP-IDF
+build/
+sdkconfig
+sdkconfig.old
+sdkconfig.secrets
+managed_components/
+dependencies.lock
+
+# Local credentials
+secret.txt
