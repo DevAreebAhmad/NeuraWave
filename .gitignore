@@ -4,8 +4,9 @@ __pycache__/
 *.pyc
 .pytest_cache/
 
-# Data: recordings and downloaded datasets stay local
+# Data, recordings, datasets and trained models stay local (shared via Drive)
 data/
+models/
 
 # ESP-IDF
 build/

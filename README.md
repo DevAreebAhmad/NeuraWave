@@ -3,6 +3,10 @@
 Wi-Fi CSI fall detection and washroom occupancy. COMSATS University Islamabad FYP
 (SRS v3.4).
 
+**Start here:** `AGENTS.md` (project context and rules), `docs/interfaces.md`
+(contracts between parts), `docs/tasks/<name>.md` (your tasks), `docs/progress.md`
+(what is done and what is next).
+
 ## Layout
 
 | Path | What |
