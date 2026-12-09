@@ -20,9 +20,30 @@ Last updated: 2026-12-05.
 | Team context and task files | Done: `AGENTS.md`, `docs/interfaces.md`, `docs/tasks/` |
 | GitHub remote | Not created yet (local repo only) |
 
-Tests: 25 passing (`uv run pytest`).
+Tests: 35 passing (`uv run pytest`).
 
 ## Done
+
+### 2026-12-09: B2 M3 features (Abdul)
+- `features.extract_features` (`FEATURE_SET = "stat_fft_v1"`): per subcarrier
+  mean, variance, MAD, skewness, kurtosis, FFT band energy (0-1, 1-3, 3-6, 6-12,
+  12-25 Hz, mean removed) and spectral entropy, plus the window's
+  `motion_index`: 573 features. `feature_names()` gives matching names
+  (`sc-26_mean` ... `motion_index`). `cached_features()` caches to
+  `data/cache/<key>-stat_fft_v1.npz`, keyed by a SHA-256 of the input.
+- Public data: 2011 windows in 1.8 s, 0.16 s from cache, all finite.
+- Finding: the public data is normalised around 0, so `motion_index` reads
+  2,000-30,000% there and carries no meaning. Baselines on the public data drop
+  that column; it stays for our own cleaned data.
+
+### 2026-12-09: B1 public dataset loader (Abdul)
+- `neurawave.ml.public_data.load_lixb123()` returns `PublicData` (X, y, action,
+  participant, room, session, capture_group). Rows are aligned by
+  `records.csv` `array_index` (checked, not assumed) and `binary_label` is
+  checked against `y`. Loaded with `allow_pickle=False`.
+- Checked on the real data: X (2011, 200, 52) float32, 429 falls, 3 participants,
+  3 rooms. Tests in `tests/test_public_data.py` (real-data test skips when the
+  file is absent).
 
 ### 2026-12-05: team hand-off
 - `AGENTS.md` (shared context for every coding agent), `CLAUDE.md` (imports it),
