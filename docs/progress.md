@@ -20,9 +20,34 @@ Last updated: 2026-12-05.
 | Team context and task files | Done: `AGENTS.md`, `docs/interfaces.md`, `docs/tasks/` |
 | GitHub remote | Not created yet (local repo only) |
 
-Tests: 40 passing (`uv run pytest`).
+Tests: 47 passing (`uv run pytest`).
 
 ## Done
+
+### 2026-12-09: B4 first CNN-LSTM on the public data (Abdul)
+- `ml/cnn_lstm.py`, `nw-train-cnn-lstm`: Conv1D(64,5)-BN-ReLU-MaxPool x2,
+  LSTM(64), Dropout(0.3), softmax. Class-weighted loss, early stopping
+  (patience 6) and best-checkpoint on a validation set split off the training
+  groups by `capture_group`, Gaussian noise and +-10% time-warp augmentation,
+  seed 0. Same splits and `evaluate.py` as B3. Training resumes after an
+  interruption (`--time-budget`).
+- `pyproject.toml`: `dl` extra pins `keras<3.4`, because the lock had resolved
+  Keras 3.16, which calls NumPy-2-only APIs and fails on our NumPy 1.26.
+- Run `reports/results/20261209-2117-cnn_lstm-lixb123/`; all four models in
+  `reports/results/20261209-2117-comparison-lixb123/summary.md`. Public data:
+
+  | Model | Split | Accuracy | Macro F1 | Fall sensitivity | False alarms (fall-like) |
+  |---|---|---|---|---|---|
+  | CNN-LSTM | leave-one-room-out | 46.8% | 0.421 | 42.9% | 52.8% |
+  | CNN-LSTM | leave-one-participant-out | 75.9% | 0.469 | 4.7% | 5.9% |
+
+- Finding: the first CNN-LSTM does not beat Random Forest across rooms or
+  people. It stops after 9-21 epochs because validation loss (on other capture
+  groups) rises almost at once: it fits the training rooms and people, not falls
+  in general. On leave-one-participant-out it predicts nearly everything as
+  non-fall. Hyperparameters were not tuned on test folds; any tuning must use
+  the validation groups only. Next: per-window normalisation and stronger
+  regularisation, then pretrain on public data and fine-tune per room on ours.
 
 ### 2026-12-09: B3 classical baselines on the public data (Abdul)
 - `nw-train-baselines`: RF, SVM (RBF, standardised), KNN (k=5, standardised),
