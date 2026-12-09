@@ -20,9 +20,29 @@ Last updated: 2026-12-05.
 | Team context and task files | Done: `AGENTS.md`, `docs/interfaces.md`, `docs/tasks/` |
 | GitHub remote | Not created yet (local repo only) |
 
-Tests: 58 passing (`uv run pytest`).
+Tests: 64 passing (`uv run pytest`).
 
 ## Done
+
+### 2026-12-09: B7 fall confirmation, offline on the public data (Abdul)
+- `ml/fall_confirm.py`: `FallConfirmer` (streaming M7 rule: confidence >= 0.70
+  and majority of 3 windows start a check; still in the next 1 s ->
+  `fall_detected`, else `possible_fall`), `stillness()`, and `nw-fall-confirm`
+  (RF out-of-fold probabilities, threshold chosen on training folds to keep 90%
+  of training falls). Run `reports/results/20261209-2142-fall_confirm-lixb123/`.
+- Adapted to the public data: clips are separate 2 s recordings at least 4 s
+  apart, so the 3-window majority cannot be tested and "the following 1 s" is
+  the last 1 s of the clip. `motion_index` is unusable there (see B2), so
+  stillness is the mean per-subcarrier std over that second.
+- Result (public data): the 0.70 confidence gate cuts fall sensitivity from
+  33-36% to 3-6%, because the RF is rarely that sure on an unseen room or
+  person. The stillness check changes almost nothing (all non-falls: 6.9% ->
+  6.4% false alarms leave-one-room-out, no change on fall-like actions):
+  falls end about as still as `bend` and `lie_down`, which are exactly the
+  false alarms.
+- Decision: the gateway does **not** publish `fall_detected` / `possible_fall`
+  yet (task B7: only after it works offline). Revisit with our continuous
+  recordings, where the 3-window majority and a real following second exist.
 
 ### 2026-12-09: B6 `nw-gateway` (Abdul)
 - `src/neurawave/gateway/`: `model.py` (loads `models/<id>` per `meta.json`,
