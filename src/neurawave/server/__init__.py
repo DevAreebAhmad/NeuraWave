@@ -9,6 +9,7 @@ Configuration comes from the environment, then the optional config dict:
     NW_MQTT_HOST   default localhost
     NW_MQTT_PORT   default 1883
     NW_SITE        default lab
+    NW_TIMEZONE    display time zone, default Asia/Karachi
 
 The database must exist first: `nw-server init-db`.
 """
@@ -23,6 +24,7 @@ from flask import Flask
 
 from .db import DEFAULT_DB_PATH, close_db, connect, room_rows
 from .live_state import LiveState
+from .timeutil import DEFAULT_TIMEZONE, fmt_duration, fmt_time, get_tz
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +37,7 @@ def create_app(config: dict | None = None) -> Flask:
         "MQTT_HOST": os.environ.get("NW_MQTT_HOST", "localhost"),
         "MQTT_PORT": int(os.environ.get("NW_MQTT_PORT", "1883")),
         "SITE": os.environ.get("NW_SITE", "lab"),
+        "TIMEZONE": os.environ.get("NW_TIMEZONE", DEFAULT_TIMEZONE),
         "START_INGEST": True,
         "SESSION_COOKIE_HTTPONLY": True,
         "SESSION_COOKIE_SAMESITE": "Lax",
@@ -57,6 +60,10 @@ def create_app(config: dict | None = None) -> Flask:
     finally:
         conn.close()
     app.extensions["nw_live"] = live
+    tz = get_tz(app.config["TIMEZONE"])
+    app.extensions["nw_tz"] = tz
+    app.jinja_env.filters["localtime"] = lambda ts, with_date=True: fmt_time(ts, tz, with_date)
+    app.jinja_env.filters["duration"] = fmt_duration
 
     from . import api, auth, views
     app.register_blueprint(auth.bp)

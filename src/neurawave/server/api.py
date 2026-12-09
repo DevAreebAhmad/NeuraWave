@@ -8,6 +8,7 @@ from flask import Blueprint, Response, current_app, jsonify, request
 
 from .auth import ROLES, admin_required, create_user, login_required
 from .db import get_db
+from .history import todays_visits as todays
 
 bp = Blueprint("api", __name__, url_prefix="/api")
 
@@ -25,6 +26,16 @@ _VOLATILE = ("health_received_at",)
 @login_required
 def rooms():
     return jsonify(current_app.extensions["nw_live"].snapshot(time.time()))
+
+
+@bp.get("/rooms/<room_id>/visits/today")
+@login_required
+def todays_visits(room_id: str):
+    db = get_db()
+    if db.execute("SELECT 1 FROM rooms WHERE id = ?", (room_id,)).fetchone() is None:
+        return jsonify(error="unknown room"), 404
+    visits = todays(db, room_id, current_app.extensions["nw_tz"], time.time())
+    return jsonify(room=room_id, visits=visits)
 
 
 @bp.get("/stream")

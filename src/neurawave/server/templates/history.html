@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block title %}History{% endblock %}
+{% block content %}
+<h1>History</h1>
+
+<form method="get" class="card filters" aria-label="Filters">
+  <fieldset class="seg">
+    <legend>Show</legend>
+    <label><input type="radio" name="kind" value="visits" {% if f.kind == 'visits' %}checked{% endif %}> Visits</label>
+    <label><input type="radio" name="kind" value="events" {% if f.kind == 'events' %}checked{% endif %}> Events</label>
+  </fieldset>
+  <label>Room
+    <select name="room">
+      <option value="">All rooms</option>
+      {% for r in rooms %}<option value="{{ r.id }}" {% if f.room == r.id %}selected{% endif %}>{{ r.name }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>From <input type="date" name="from" value="{{ f.date_from.isoformat() if f.date_from else '' }}"></label>
+  <label>To <input type="date" name="to" value="{{ f.date_to.isoformat() if f.date_to else '' }}"></label>
+  <label data-events-only>Event type
+    <select name="type">
+      <option value="">All types</option>
+      {% for t in event_types %}<option value="{{ t }}" {% if f.event_type == t %}selected{% endif %}>{{ event_labels[t] }}</option>{% endfor %}
+    </select>
+  </label>
+  <label data-events-only>Min. confidence (%)
+    <input type="number" name="min_conf" min="0" max="100" step="1" placeholder="Any"
+           value="{{ '%g'|format(f.min_confidence * 100) if f.min_confidence is not none else '' }}">
+  </label>
+  <div class="filter-actions">
+    <button type="submit" class="button">Apply</button>
+    <a href="{{ url_for('views.history', kind=f.kind) }}">Clear</a>
+  </div>
+</form>
+<p class="hint">Times are local ({{ tz_name }}). Minimum confidence applies to fall events only; occupancy events have no confidence.</p>
+
+<div class="results-head">
+  <p>
+    {% if total %}Showing {{ (f.page - 1) * page_size + 1 }} to {{ [f.page * page_size, total]|min }} of {{ total }} {{ f.kind }}
+    {% else %}No {{ f.kind }} match these filters.{% endif %}
+  </p>
+  <a class="button secondary" href="{{ url_for('views.history_csv') }}?{{ f.url_query() }}">Export CSV</a>
+</div>
+
+{% if rows %}
+<div class="table-wrap">
+  <table class="table">
+    {% if f.kind == 'visits' %}
+    <thead><tr><th scope="col">Room</th><th scope="col">Entered</th><th scope="col">Left</th><th scope="col">Duration</th></tr></thead>
+    <tbody>
+      {% for r in rows %}
+      <tr><td><a href="{{ url_for('views.room_detail', room_id=r.room_id) }}">{{ r.room_name }}</a></td>
+          <td>{{ r.start }}</td><td>{{ r.end }}</td><td>{{ r.duration }}</td></tr>
+      {% endfor %}
+    </tbody>
+    {% else %}
+    <thead><tr><th scope="col">Time</th><th scope="col">Room</th><th scope="col">Event</th><th scope="col">Details</th></tr></thead>
+    <tbody>
+      {% for r in rows %}
+      <tr data-type="{{ r.type }}"><td>{{ r.time }}</td>
+          <td><a href="{{ url_for('views.room_detail', room_id=r.room_id) }}">{{ r.room_name }}</a></td>
+          <td>{{ r.type_label }}</td><td>{{ r.details }}</td></tr>
+      {% endfor %}
+    </tbody>
+    {% endif %}
+  </table>
+</div>
+{% endif %}
+
+{% if pages > 1 %}
+<nav class="pager" aria-label="Pages">
+  {% if f.page > 1 %}<a href="?{{ f.url_query(page=f.page - 1) }}">Previous</a>{% else %}<span class="disabled">Previous</span>{% endif %}
+  <span>Page {{ f.page }} of {{ pages }}</span>
+  {% if f.page < pages %}<a href="?{{ f.url_query(page=f.page + 1) }}">Next</a>{% else %}<span class="disabled">Next</span>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+  // Hide event-only filters while Visits is selected (they still work without JS).
+  (function () {
+    var form = document.querySelector(".filters");
+    function sync() {
+      var events = form.querySelector('input[name="kind"]:checked').value === "events";
+      form.querySelectorAll("[data-events-only]").forEach(function (el) { el.hidden = !events; });
+    }
+    form.addEventListener("change", sync);
+    sync();
+  })();
+</script>
+{% endblock %}

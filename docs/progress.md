@@ -16,13 +16,27 @@ Last updated: 2026-12-09.
 | Signal pipeline (M2) | Done and tested |
 | Recording tool, sessions format | Specified in `docs/interfaces.md`, not built |
 | ML (M3–M7) | Motion index only; public dataset downloaded |
-| Server and dashboard (M8–M12) | Skeleton, sign-in and roles, MQTT ingest, live Washroom Overview, fake gateway (branch `asjad/server`) |
+| Server and dashboard (M8–M12) | C1–C7 done: sign-in and roles, MQTT ingest, live Overview, room detail, history + CSV, fake gateway (branch `asjad/server`) |
 | Team context and task files | Done: `AGENTS.md`, `docs/interfaces.md`, `docs/tasks/` |
 | GitHub remote | Not created yet (local repo only) |
 
-Tests: 66 passing (`uv run pytest`).
+Tests: 84 passing (`uv run pytest`).
 
 ## Done
+
+### 2026-12-09: room detail and history, C6–C7 (Asjad, branch `asjad/server`)
+- Room detail page (M8 FE-3): live state, confidence, model, gateway, link
+  health (receiver, packet rate, loss, RSSI, channel, last seen), today's
+  visits (refresh when a visit ends), link to the gateway's nw-live page.
+  Admin sets the link and the Prolonged limit per room.
+- History (M12 FE-1, FE-2, FE-4): visits or events, filters for local date
+  range, room, event type and minimum confidence, 50 per page, CSV export
+  with the same filters (local ISO times, Excel-safe cells).
+- Times shown in Asia/Karachi (`NW_TIMEZONE`), with a fixed UTC+5 fallback
+  for Windows machines without a time-zone database.
+- Checked live with Mosquitto + fake gateway + browser.
+- Next (Asjad): C8 extras (admin users page, profile) if time; Dec 19 check
+  with Abdul's nw-gateway.
 
 ### 2026-12-09: server C1–C5 (Asjad, branch `asjad/server`)
 - `src/neurawave/server/`: Flask app factory, SQLite schema (WAL, foreign keys),

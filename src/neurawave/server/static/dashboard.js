@@ -1,10 +1,19 @@
-// Washroom Overview: keeps every slot live from /api/stream (Server-Sent Events).
+// Live room state from /api/stream (Server-Sent Events), shared by the
+// Washroom Overview and the room detail page.
+//
 // The server decides each room's status (including Offline and Prolonged on its
 // own timer); this script only draws it and runs the clocks between updates.
+// - .slot[data-room] elements are kept in sync; on the overview
+//   (.slots[data-auto-add]) slots for new rooms are added and removed ones dropped.
+// - [data-room-fields="<id>"] [data-field] elements get room details (detail page).
+// - every update fires a "nw:room" event on document with the room as detail.
 (function () {
   "use strict";
 
   var slotsEl = document.querySelector(".slots");
+  if (!slotsEl) return;
+  var autoAdd = slotsEl.hasAttribute("data-auto-add");
+  var tzName = document.documentElement.getAttribute("data-tz") || undefined;
   var connEl = document.querySelector(".conn");
   var connText = document.querySelector(".conn-text");
   var rooms = {};
@@ -15,8 +24,8 @@
   function fmtDuration(s) {
     s = Math.max(0, Math.floor(s));
     var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
-    var mm = (h ? String(m).padStart(2, "0") : String(m)), ss = String(sec).padStart(2, "0");
-    return h ? h + ":" + mm + ":" + ss : mm + ":" + ss;
+    var mm = h ? String(m).padStart(2, "0") : String(m);
+    return (h ? h + ":" + mm : mm) + ":" + String(sec).padStart(2, "0");
   }
 
   function fmtAgo(s) {
@@ -26,24 +35,38 @@
     return Math.round(s / 3600) + " h";
   }
 
+  var clockFmt;
+  try {
+    clockFmt = new Intl.DateTimeFormat("en-GB", { timeZone: tzName, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  } catch (e) {
+    clockFmt = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  }
+  function fmtClock(ts) { return ts == null ? "" : clockFmt.format(new Date(ts * 1000)); }
+
+  function findSlot(id) {
+    return slotsEl.querySelector('.slot[data-room="' + CSS.escape(id) + '"]');
+  }
+
   function slotFor(room) {
-    var el = slotsEl.querySelector('[data-room="' + CSS.escape(room.id) + '"]');
-    if (el) return el;
-    // A room added after the page loaded: build its slot.
+    var el = findSlot(room.id);
+    if (el || !autoAdd) return el;
     el = document.createElement("article");
     el.className = "slot";
     el.setAttribute("data-room", room.id);
-    el.innerHTML = '<h2 class="slot-name"></h2><div class="slot-state">' +
+    el.innerHTML = '<h2 class="slot-name"><a></a></h2><div class="slot-state">' +
       '<svg class="slot-icon" aria-hidden="true"><use></use></svg><span class="slot-label"></span></div>' +
       '<p class="slot-timer"></p><p class="slot-detail"></p>';
+    el.querySelector("a").setAttribute("href", "/rooms/" + encodeURIComponent(room.id));
     slotsEl.appendChild(el);
     return el;
   }
 
   function draw(room) {
     var el = slotFor(room);
+    if (!el) return;
     el.setAttribute("data-status", room.status);
-    el.querySelector(".slot-name").textContent = room.name;
+    var link = el.querySelector(".slot-name a");
+    if (link) link.textContent = room.name; // the detail page keeps its own heading
     el.querySelector(".slot-label").textContent = room.label;
     el.querySelector(".slot-icon use").setAttribute("href", "#i-" + room.status);
     tick(room, el);
@@ -82,24 +105,63 @@
     el.querySelector(".slot-detail").textContent = detail;
   }
 
+  function fieldText(room, name) {
+    var now = serverNow();
+    switch (name) {
+      case "since": return room.since != null ? fmtClock(room.since) : "";
+      case "confidence": return room.confidence != null ? Math.round(room.confidence * 100) + "%" : "";
+      case "model_id": return room.model_id || "";
+      case "gateway_id": return room.gateway_id || "";
+      case "receiver":
+        if (room.receiver_online == null) return "";
+        if (!room.receiver_online) return "Disconnected";
+        // Gateway silent: the last "connected" report is stale, do not repeat it.
+        return room.status === "offline" ? "Unknown, no recent report" : "Connected";
+      case "packet_rate": return room.packet_rate != null ? room.packet_rate.toFixed(1) + " /s" : "";
+      case "loss": return room.loss_ratio != null ? (room.loss_ratio * 100).toFixed(1) + "%" : "";
+      case "rssi": return room.rssi != null ? room.rssi + " dBm" : "";
+      case "channel": return room.channel != null ? String(room.channel) : "";
+      case "last_seen":
+        return room.health_received_at != null
+          ? fmtAgo(now - room.health_received_at) + " ago (" + fmtClock(room.health_received_at) + ")" : "";
+    }
+    return null;
+  }
+
+  function drawFields(room) {
+    var box = document.querySelector('[data-room-fields="' + CSS.escape(room.id) + '"]');
+    if (!box) return;
+    var els = box.querySelectorAll("[data-field]");
+    for (var i = 0; i < els.length; i++) {
+      var text = fieldText(room, els[i].getAttribute("data-field"));
+      if (text !== null) els[i].textContent = text === "" ? "Not reported" : text;
+    }
+  }
+
   function apply(snap) {
     clockOffset = snap.server_now - Date.now() / 1000;
     var seen = {};
     snap.rooms.forEach(function (room) {
+      var before = rooms[room.id];
       rooms[room.id] = room;
       seen[room.id] = true;
       draw(room);
+      drawFields(room);
+      document.dispatchEvent(new CustomEvent("nw:room", { detail: { room: room, before: before } }));
     });
-    Object.keys(rooms).forEach(function (id) {
-      if (!seen[id]) {
-        delete rooms[id];
-        var el = slotsEl.querySelector('[data-room="' + CSS.escape(id) + '"]');
-        if (el) el.remove();
-      }
-    });
+    if (autoAdd) {
+      Object.keys(rooms).forEach(function (id) {
+        if (!seen[id]) {
+          delete rooms[id];
+          var el = findSlot(id);
+          if (el) el.remove();
+        }
+      });
+    }
   }
 
   function setConn(state, text) {
+    if (!connEl) return;
     connEl.setAttribute("data-conn", state);
     connText.textContent = text;
     // Never let a dead connection leave old states looking current.
@@ -112,8 +174,9 @@
 
   setInterval(function () {
     Object.keys(rooms).forEach(function (id) {
-      var el = slotsEl.querySelector('[data-room="' + CSS.escape(id) + '"]');
+      var el = findSlot(id);
       if (el) tick(rooms[id], el);
+      drawFields(rooms[id]);
     });
   }, 1000);
 
@@ -127,7 +190,7 @@
     setConn("lost", "Connection lost, states may be out of date. Reconnecting");
     // EventSource retries by itself; if the session expired, go to sign-in.
     fetch("/api/rooms", { credentials: "same-origin" }).then(function (r) {
-      if (r.status === 401) window.location.href = "/login?next=/";
+      if (r.status === 401) window.location.href = "/login?next=" + encodeURIComponent(location.pathname);
     }).catch(function () { /* server down: keep retrying */ });
   };
 })();

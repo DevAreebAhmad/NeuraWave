@@ -8,10 +8,10 @@
 </div>
 
 <script type="application/json" id="initial-snapshot">{{ snap|tojson }}</script>
-<div class="slots">
+<div class="slots" data-auto-add>
   {% for r in snap.rooms %}
   <article class="slot" data-room="{{ r.id }}" data-status="{{ r.status }}">
-    <h2 class="slot-name">{{ r.name }}</h2>
+    <h2 class="slot-name"><a href="{{ url_for('views.room_detail', room_id=r.id) }}">{{ r.name }}</a></h2>
     <div class="slot-state">
       <svg class="slot-icon" aria-hidden="true"><use href="#i-{{ r.status }}"></use></svg>
       <span class="slot-label">{{ r.label }}</span>
@@ -25,5 +25,5 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script src="{{ url_for('static', filename='overview.js') }}"></script>
+<script src="{{ url_for('static', filename='dashboard.js') }}"></script>
 {% endblock %}

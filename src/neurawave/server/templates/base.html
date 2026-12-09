@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="auto">
+<html lang="en" data-theme="auto" data-tz="{{ config.TIMEZONE }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -22,7 +22,8 @@
     <a class="brand" href="{{ url_for('views.overview') }}">NeuraWave</a>
     {% if current_user %}
     <nav class="nav">
-      <a href="{{ url_for('views.overview') }}" {% if request.endpoint == 'views.overview' %}aria-current="page"{% endif %}>Overview</a>
+      <a href="{{ url_for('views.overview') }}" {% if request.endpoint in ('views.overview', 'views.room_detail') %}aria-current="page"{% endif %}>Overview</a>
+      <a href="{{ url_for('views.history') }}" {% if request.endpoint == 'views.history' %}aria-current="page"{% endif %}>History</a>
     </nav>
     <div class="account">
       <span class="who">{{ current_user['display_name'] or current_user['username'] }} <span class="role">{{ current_user['role'] }}</span></span>
