@@ -20,9 +20,33 @@ Last updated: 2026-12-05.
 | Team context and task files | Done: `AGENTS.md`, `docs/interfaces.md`, `docs/tasks/` |
 | GitHub remote | Not created yet (local repo only) |
 
-Tests: 35 passing (`uv run pytest`).
+Tests: 40 passing (`uv run pytest`).
 
 ## Done
+
+### 2026-12-09: B3 classical baselines on the public data (Abdul)
+- `nw-train-baselines`: RF, SVM (RBF, standardised), KNN (k=5, standardised),
+  balanced class weights where supported, fixed hyperparameters (no tuning).
+  `ml/evaluate.py`: metrics, fall sensitivity, false-alarm rate on fall-like
+  actions, leave-one-group-out predictions, session 60/20/20 split for B5,
+  run reports. Runs: `reports/results/20261209-2032-{rf,svm,knn}-lixb123/`.
+- Public dataset results (fall vs non-fall, 2011 windows, 429 falls):
+
+  | Model | Split | Accuracy | Macro F1 | Fall sensitivity | False alarms (fall-like) |
+  |---|---|---|---|---|---|
+  | RF | leave-one-room-out | 80.4% | 0.649 | 32.9% | 7.4% |
+  | RF | leave-one-participant-out | 82.2% | 0.676 | 35.2% | 7.4% |
+  | SVM | leave-one-room-out | 49.0% | 0.456 | 55.7% | 53.5% |
+  | SVM | leave-one-participant-out | 56.6% | 0.506 | 50.6% | 39.8% |
+  | KNN | leave-one-room-out | 70.1% | 0.593 | 43.6% | 31.3% |
+  | KNN | leave-one-participant-out | 70.1% | 0.610 | 51.0% | 37.6% |
+
+- Finding: hand-crafted features do not carry over to an unseen room or person
+  (fall sensitivity 33-56%, far below BO-2's 85%). A leaky random split (a
+  diagnostic only, not a result) gives about 90%, so the features hold signal;
+  the gap is domain shift, which is what the dataset's paper studies. This
+  supports SRS CON-1 (one model per room, trained on that room) and is the
+  baseline the CNN-LSTM (B4) has to beat.
 
 ### 2026-12-09: B2 M3 features (Abdul)
 - `features.extract_features` (`FEATURE_SET = "stat_fft_v1"`): per subcarrier

@@ -1,0 +1,138 @@
+{
+  "run_id": "20261209-2032-svm-lixb123",
+  "model": "svm",
+  "dataset": "lixb123",
+  "data": {
+    "name": "PG-DQSNet public fall dataset (lixb123)",
+    "citation": "X. Li et al., Electronics 15(22), 5415, 2026, doi:10.3390/electronics15225415 (CC BY 4.0)",
+    "n_windows": 2011,
+    "n_falls": 429,
+    "features_dropped": [
+      "motion_index"
+    ],
+    "fall_like_actions": [
+      "bend",
+      "sit down",
+      "lie_down"
+    ]
+  },
+  "target": "fall",
+  "classes": [
+    "non_fall",
+    "fall"
+  ],
+  "input": "features:stat_fft_v1",
+  "n_features": 572,
+  "seed": 0,
+  "git_commit": "39c0a559484a1bb8571c9a63934335fbf5cb8de8",
+  "created_at": "2026-12-09T20:32:55+05:00",
+  "estimator": "Pipeline(steps=[('standardscaler', StandardScaler()),\n                ('svc', SVC(class_weight='balanced', random_state=0))])",
+  "splits": {
+    "leave_one_room_out": {
+      "n": 2011,
+      "accuracy": 0.4903033316757832,
+      "macro_f1": 0.4555615512391916,
+      "per_class": {
+        "non_fall": {
+          "precision": 0.7972251867662753,
+          "recall": 0.4721871049304678,
+          "f1": 0.593092497022628,
+          "support": 1582
+        },
+        "fall": {
+          "precision": 0.22253258845437615,
+          "recall": 0.5571095571095571,
+          "f1": 0.3180306054557552,
+          "support": 429
+        }
+      },
+      "confusion": [
+        [
+          747,
+          835
+        ],
+        [
+          190,
+          239
+        ]
+      ],
+      "fall_sensitivity": 0.5571095571095571,
+      "fall_like_n": 460,
+      "false_alarm_rate": 0.5347826086956522
+    },
+    "leave_one_participant_out": {
+      "n": 2011,
+      "accuracy": 0.5663848831427151,
+      "macro_f1": 0.5056260106859245,
+      "per_class": {
+        "non_fall": {
+          "precision": 0.8130511463844797,
+          "recall": 0.5828065739570164,
+          "f1": 0.678939617083947,
+          "support": 1582
+        },
+        "fall": {
+          "precision": 0.24743443557582667,
+          "recall": 0.5058275058275058,
+          "f1": 0.332312404287902,
+          "support": 429
+        }
+      },
+      "confusion": [
+        [
+          922,
+          660
+        ],
+        [
+          212,
+          217
+        ]
+      ],
+      "fall_sensitivity": 0.5058275058275058,
+      "fall_like_n": 460,
+      "false_alarm_rate": 0.3978260869565217
+    }
+  },
+  "folds": {
+    "leave_one_room_out": [
+      {
+        "held_out": "R01",
+        "n_train": 1181,
+        "n_test": 830,
+        "accuracy": 0.6746987951807228
+      },
+      {
+        "held_out": "R02",
+        "n_train": 1934,
+        "n_test": 77,
+        "accuracy": 0.7012987012987013
+      },
+      {
+        "held_out": "csR01",
+        "n_train": 907,
+        "n_test": 1104,
+        "accuracy": 0.33695652173913043
+      }
+    ],
+    "leave_one_participant_out": [
+      {
+        "held_out": "P001",
+        "n_train": 1732,
+        "n_test": 279,
+        "accuracy": 0.4157706093189964
+      },
+      {
+        "held_out": "ycw",
+        "n_train": 1761,
+        "n_test": 250,
+        "accuracy": 0.764
+      },
+      {
+        "held_out": "yxd",
+        "n_train": 529,
+        "n_test": 1482,
+        "accuracy": 0.5614035087719298
+      }
+    ]
+  }
+}
