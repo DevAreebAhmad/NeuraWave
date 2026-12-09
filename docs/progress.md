@@ -20,9 +20,121 @@ Last updated: 2026-12-05.
 | Team context and task files | Done: `AGENTS.md`, `docs/interfaces.md`, `docs/tasks/` |
 | GitHub remote | Not created yet (local repo only) |
 
-Tests: 25 passing (`uv run pytest`).
+Tests: 64 passing (`uv run pytest`).
 
 ## Done
+
+### 2026-12-09: B7 fall confirmation, offline on the public data (Abdul)
+- `ml/fall_confirm.py`: `FallConfirmer` (streaming M7 rule: confidence >= 0.70
+  and majority of 3 windows start a check; still in the next 1 s ->
+  `fall_detected`, else `possible_fall`), `stillness()`, and `nw-fall-confirm`
+  (RF out-of-fold probabilities, threshold chosen on training folds to keep 90%
+  of training falls). Run `reports/results/20261209-2142-fall_confirm-lixb123/`.
+- Adapted to the public data: clips are separate 2 s recordings at least 4 s
+  apart, so the 3-window majority cannot be tested and "the following 1 s" is
+  the last 1 s of the clip. `motion_index` is unusable there (see B2), so
+  stillness is the mean per-subcarrier std over that second.
+- Result (public data): the 0.70 confidence gate cuts fall sensitivity from
+  33-36% to 3-6%, because the RF is rarely that sure on an unseen room or
+  person. The stillness check changes almost nothing (all non-falls: 6.9% ->
+  6.4% false alarms leave-one-room-out, no change on fall-like actions):
+  falls end about as still as `bend` and `lie_down`, which are exactly the
+  false alarms.
+- Decision: the gateway does **not** publish `fall_detected` / `possible_fall`
+  yet (task B7: only after it works offline). Revisit with our continuous
+  recordings, where the 3-window majority and a real following second exist.
+
+### 2026-12-09: B6 `nw-gateway` (Abdul)
+- `src/neurawave/gateway/`: `model.py` (loads `models/<id>` per `meta.json`,
+  cleans each window as in training, features or raw), `occupancy.py` (majority
+  of 3 windows, 3 s hold, `visit_ended`), `runner.py` (`nw-gateway`: serial or
+  `--file` replay, `--fast` on the receiver clock; MQTT via `messages` only;
+  health every 2 s; state on change and every 5 s; serial retry every 2 s;
+  paho reconnects and queues). Latency per window is logged.
+- Until Areeb's `neurawave.health` lands, an interim tracker with the same
+  interface (task A6) is used and a warning is logged; delete it then.
+  `--baseline <session folder>` needs `neurawave.sessions`; meanwhile a `.npz`
+  from `Baseline.save` works.
+- Tests (fake MQTT client, no broker): a simulated 12 s empty / 15 s walking /
+  12 s empty replay gives vacant->occupied, occupied->vacant and one
+  `visit_ended` (16.5 s), every message valid on its topic with the contract
+  QoS/retain. Processing latency in the replay: median 4.6 ms per window. The
+  simulator is for development only; these are not results.
+- Known delay by design: occupancy is published about 3.5 s after a change (3 s
+  hold plus smoothing), and a visit's end reads about 2 s late because the last
+  2 s window still contains the movement.
+- Still to do for Dec 19: a real occupancy model (needs B5 and recordings) and a
+  replay through Mosquitto into Asjad's dashboard.
+
+### 2026-12-09: B4 first CNN-LSTM on the public data (Abdul)
+- `ml/cnn_lstm.py`, `nw-train-cnn-lstm`: Conv1D(64,5)-BN-ReLU-MaxPool x2,
+  LSTM(64), Dropout(0.3), softmax. Class-weighted loss, early stopping
+  (patience 6) and best-checkpoint on a validation set split off the training
+  groups by `capture_group`, Gaussian noise and +-10% time-warp augmentation,
+  seed 0. Same splits and `evaluate.py` as B3. Training resumes after an
+  interruption (`--time-budget`).
+- `pyproject.toml`: `dl` extra pins `keras<3.4`, because the lock had resolved
+  Keras 3.16, which calls NumPy-2-only APIs and fails on our NumPy 1.26.
+- Run `reports/results/20261209-2117-cnn_lstm-lixb123/`; all four models in
+  `reports/results/20261209-2117-comparison-lixb123/summary.md`. Public data:
+
+  | Model | Split | Accuracy | Macro F1 | Fall sensitivity | False alarms (fall-like) |
+  |---|---|---|---|---|---|
+  | CNN-LSTM | leave-one-room-out | 46.8% | 0.421 | 42.9% | 52.8% |
+  | CNN-LSTM | leave-one-participant-out | 75.9% | 0.469 | 4.7% | 5.9% |
+
+- Finding: the first CNN-LSTM does not beat Random Forest across rooms or
+  people. It stops after 9-21 epochs because validation loss (on other capture
+  groups) rises almost at once: it fits the training rooms and people, not falls
+  in general. On leave-one-participant-out it predicts nearly everything as
+  non-fall. Hyperparameters were not tuned on test folds; any tuning must use
+  the validation groups only. Next: per-window normalisation and stronger
+  regularisation, then pretrain on public data and fine-tune per room on ours.
+
+### 2026-12-09: B3 classical baselines on the public data (Abdul)
+- `nw-train-baselines`: RF, SVM (RBF, standardised), KNN (k=5, standardised),
+  balanced class weights where supported, fixed hyperparameters (no tuning).
+  `ml/evaluate.py`: metrics, fall sensitivity, false-alarm rate on fall-like
+  actions, leave-one-group-out predictions, session 60/20/20 split for B5,
+  run reports. Runs: `reports/results/20261209-2032-{rf,svm,knn}-lixb123/`.
+- Public dataset results (fall vs non-fall, 2011 windows, 429 falls):
+
+  | Model | Split | Accuracy | Macro F1 | Fall sensitivity | False alarms (fall-like) |
+  |---|---|---|---|---|---|
+  | RF | leave-one-room-out | 80.4% | 0.649 | 32.9% | 7.4% |
+  | RF | leave-one-participant-out | 82.2% | 0.676 | 35.2% | 7.4% |
+  | SVM | leave-one-room-out | 49.0% | 0.456 | 55.7% | 53.5% |
+  | SVM | leave-one-participant-out | 56.6% | 0.506 | 50.6% | 39.8% |
+  | KNN | leave-one-room-out | 70.1% | 0.593 | 43.6% | 31.3% |
+  | KNN | leave-one-participant-out | 70.1% | 0.610 | 51.0% | 37.6% |
+
+- Finding: hand-crafted features do not carry over to an unseen room or person
+  (fall sensitivity 33-56%, far below BO-2's 85%). A leaky random split (a
+  diagnostic only, not a result) gives about 90%, so the features hold signal;
+  the gap is domain shift, which is what the dataset's paper studies. This
+  supports SRS CON-1 (one model per room, trained on that room) and is the
+  baseline the CNN-LSTM (B4) has to beat.
+
+### 2026-12-09: B2 M3 features (Abdul)
+- `features.extract_features` (`FEATURE_SET = "stat_fft_v1"`): per subcarrier
+  mean, variance, MAD, skewness, kurtosis, FFT band energy (0-1, 1-3, 3-6, 6-12,
+  12-25 Hz, mean removed) and spectral entropy, plus the window's
+  `motion_index`: 573 features. `feature_names()` gives matching names
+  (`sc-26_mean` ... `motion_index`). `cached_features()` caches to
+  `data/cache/<key>-stat_fft_v1.npz`, keyed by a SHA-256 of the input.
+- Public data: 2011 windows in 1.8 s, 0.16 s from cache, all finite.
+- Finding: the public data is normalised around 0, so `motion_index` reads
+  2,000-30,000% there and carries no meaning. Baselines on the public data drop
+  that column; it stays for our own cleaned data.
+
+### 2026-12-09: B1 public dataset loader (Abdul)
+- `neurawave.ml.public_data.load_lixb123()` returns `PublicData` (X, y, action,
+  participant, room, session, capture_group). Rows are aligned by
+  `records.csv` `array_index` (checked, not assumed) and `binary_label` is
+  checked against `y`. Loaded with `allow_pickle=False`.
+- Checked on the real data: X (2011, 200, 52) float32, 429 falls, 3 participants,
+  3 rooms. Tests in `tests/test_public_data.py` (real-data test skips when the
+  file is absent).
 
 ### 2026-12-05: team hand-off
 - `AGENTS.md` (shared context for every coding agent), `CLAUDE.md` (imports it),
