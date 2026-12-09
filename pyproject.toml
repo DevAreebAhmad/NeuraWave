@@ -18,6 +18,8 @@ ml = ["scikit-learn>=1.4,<1.5", "pandas>=2.1"]
 [project.scripts]
 nw-capture = "neurawave.tools.capture:main"
 nw-live = "neurawave.tools.live:main"
+nw-server = "neurawave.server.cli:main"
+nw-fake-gateway = "neurawave.server.fake_gateway:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]

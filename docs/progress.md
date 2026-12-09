@@ -5,7 +5,7 @@ Update it whenever something is finished or decided (newest entries at the top
 of each section). A new chat or a new teammate should be able to resume from
 this file plus `AGENTS.md`.
 
-Last updated: 2026-12-05.
+Last updated: 2026-12-09.
 
 ## Status at a glance
 
@@ -16,13 +16,29 @@ Last updated: 2026-12-05.
 | Signal pipeline (M2) | Done and tested |
 | Recording tool, sessions format | Specified in `docs/interfaces.md`, not built |
 | ML (M3–M7) | Motion index only; public dataset downloaded |
-| Server and dashboard (M8–M12) | Not started |
+| Server and dashboard (M8–M12) | Skeleton, sign-in and roles, MQTT ingest, live Washroom Overview, fake gateway (branch `asjad/server`) |
 | Team context and task files | Done: `AGENTS.md`, `docs/interfaces.md`, `docs/tasks/` |
 | GitHub remote | Not created yet (local repo only) |
 
-Tests: 25 passing (`uv run pytest`).
+Tests: 66 passing (`uv run pytest`).
 
 ## Done
+
+### 2026-12-09: server C1–C5 (Asjad, branch `asjad/server`)
+- `src/neurawave/server/`: Flask app factory, SQLite schema (WAL, foreign keys),
+  `nw-server init-db | create-admin | run`, rooms A and B seeded.
+- `nw-fake-gateway`: contract-correct state/event/health for any rooms, with
+  visits and both offline modes (no health; `receiver_online: false`).
+- MQTT ingest: `validate()` on every message, drops bad input, ignores older
+  state, dedupes `event_id`, records visits, reconnects after a broker restart.
+- Washroom Overview over SSE: Vacant, Occupied (timer), Prolonged, Offline,
+  Not ready; colour + icon + word; Offline decided on a server timer and never
+  shown as Vacant; light/dark; 360 px to wall display; no CDN.
+- Sign-in (hashed passwords), Admin/Staff with 403 in the API, 15 min idle
+  sign-out, lock after 5 failures, password change, CSRF on every POST.
+- Checked live with Mosquitto + fake gateway + browser: state changes reach the
+  page in under 1 s; Offline appears at 10 s. Dec 12 checkpoint met.
+- Next (Asjad): room detail (C6), history with filters and CSV (C7).
 
 ### 2026-12-05: team hand-off
 - `AGENTS.md` (shared context for every coding agent), `CLAUDE.md` (imports it),
