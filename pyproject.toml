@@ -25,6 +25,7 @@ nw-live = "neurawave.tools.live:main"
 nw-train-baselines = "neurawave.ml.train_baselines:main"
 nw-train-cnn-lstm = "neurawave.ml.cnn_lstm:main"
 nw-gateway = "neurawave.gateway.runner:main"
+nw-fall-confirm = "neurawave.ml.fall_confirm:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]
