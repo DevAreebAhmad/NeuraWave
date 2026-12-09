@@ -136,20 +136,27 @@ class CnnLstmClassifier:
         self.model, self.history, self.epochs_trained = None, None, 0
 
     def fit(self, X: np.ndarray, y: np.ndarray, groups: Sequence[str] | None = None,
-            state_dir: str | Path | None = None, deadline: float | None = None):
+            state_dir: str | Path | None = None, deadline: float | None = None,
+            val_mask: np.ndarray | None = None):
         """Train with early stopping on a grouped validation set.
 
         ``state_dir``: save progress after every epoch and resume from it.
         ``deadline`` (``time.time()`` value): raise ``TrainingPaused`` after the
-        epoch that crosses it (needs ``state_dir``).
+        epoch that crosses it (needs ``state_dir``). ``val_mask``: use these rows
+        (e.g. the validation sessions of a 60/20/20 split) instead of carving
+        groups out of ``groups``.
         """
-        if groups is None:
+        if groups is None and val_mask is None:
             raise ValueError("groups are required: validation must be split by group, not by window")
         from tensorflow import keras
 
         set_seeds(self.seed)
         X, y = np.asarray(X, np.float32), np.asarray(y, np.int64)
-        val = grouped_validation(np.asarray(groups), y, self.cfg["val_fraction"], self.seed)
+        if val_mask is not None:
+            val = np.asarray(val_mask, dtype=bool)
+            groups = np.where(val, "val", "train") if groups is None else groups
+        else:
+            val = grouped_validation(np.asarray(groups), y, self.cfg["val_fraction"], self.seed)
         Xtr, ytr, Xva, yva = X[~val], y[~val], X[val], y[val]
         counts = np.bincount(ytr, minlength=self.n_classes)
         weights = {k: float(len(ytr) / (self.n_classes * c)) for k, c in enumerate(counts) if c > 0}
@@ -359,6 +366,77 @@ def run_public(out_root: str, models_dir: str | None, cfg: dict | None = None,
     return metrics
 
 
+def run_sessions(root: str, room: str, target: str, out_root: str, models_dir: str | None,
+                 allow_router: bool = False, cfg: dict | None = None, verbose: int = 0) -> dict:
+    """CNN-LSTM on our recordings of one room (task B5): session-wise 60/20/20
+    (early stopping on the validation sessions, report the test sessions) and,
+    with 2+ subjects, leave-one-subject-out (validation sessions carved from
+    the training subjects). Same splits as ``nw-train-baselines``."""
+    from neurawave.labels import FALL_LIKE
+    from neurawave.ml.dataset import PREPROCESS, build_dataset
+    from neurawave.ml.train_baselines import session_splits
+
+    cfg = {**CONFIG, **(cfg or {})}
+    when = datetime.now()
+    link_mode = "router" if allow_router else "pair"
+    ds = build_dataset(root, room=room, target=target, link_mode=link_mode)
+    classes = list(ds.classes)
+    activity = target == "activity"
+    kw = dict(fall_class="fall" if activity else None, fall_like=FALL_LIKE if activity else ())
+    per_split, folds = {}, {}
+    for split, groups in session_splits(ds).items():
+        if isinstance(groups, dict):
+            fit = groups["train"] | groups["val"]
+            clf = CnnLstmClassifier(len(classes), cfg, SEED, verbose=verbose).fit(
+                ds.X[fit], ds.y[fit], groups=ds.session_id[fit], val_mask=groups["val"][fit])
+            te = groups["test"]
+            per_split[split] = evaluate(ds.y[te], clf.predict(ds.X[te]), classes,
+                                        fine_label=ds.fine_label[te], **kw)
+            folds[split] = [{"epochs": clf.epochs_trained, **clf.val_info}]
+        else:
+            fitted = []
+
+            def factory():
+                fitted.append(CnnLstmClassifier(len(classes), cfg, SEED, verbose=verbose))
+                return fitted[-1]
+
+            pred, folds[split] = leave_one_group_out_predict(factory, ds.X, ds.y, groups,
+                                                             fit_groups=ds.session_id)
+            for f, m in zip(folds[split], fitted):
+                f.update(epochs=m.epochs_trained, **m.val_info)
+            per_split[split] = evaluate(ds.y, pred, classes, fine_label=ds.fine_label, **kw)
+
+    dataset = f"room{room}" + ("-router" if allow_router else "")
+    run_id = make_run_id("cnn_lstm", dataset, when)
+    metrics = {"run_id": run_id, "model": "cnn_lstm", "dataset": dataset,
+               "data": {"name": f"NeuraWave sessions, room {room}", "link_mode": link_mode,
+                        "n_windows": len(ds), "sessions": ds.sessions},
+               "target": target, "classes": classes, "input": "raw", "config": cfg,
+               "seeds": {"python_numpy_tf": SEED}, "git_commit": git_commit(),
+               "created_at": when.astimezone().isoformat(timespec="seconds"),
+               "splits": per_split, "folds": folds}
+    notes = ("ROUTER-MODE DATA (--allow-router): development only. Never report these numbers."
+             if allow_router else "")
+    write_run(out_root, run_id, metrics, classes, notes)
+    write_comparison(out_root, dataset, when)
+    if models_dir is not None:
+        clf = CnnLstmClassifier(len(classes), cfg, SEED, verbose=verbose).fit(
+            ds.X, ds.y, groups=ds.session_id)
+        model_id = _next_model_id(models_dir, "cnn_lstm", target, when)
+        out = Path(models_dir) / model_id
+        out.mkdir(parents=True)
+        clf.model.save(out / "model.keras")
+        meta = {"format": "nw-model/1", "model_id": model_id, "kind": "cnn_lstm", "target": target,
+                "classes": classes, "input": "raw", "window": 200, "hop": 25, "rate_hz": 100,
+                "n_subcarriers": 52, "preprocess": PREPROCESS, "room": room,
+                "trained_on": ds.sessions, "link_mode": link_mode, "epochs": clf.epochs_trained,
+                "metrics": {"run_id": run_id, **{s: {k: m.get(k) for k in ("accuracy", "macro_f1")}
+                                                 for s, m in per_split.items()}},
+                "created_at": metrics["created_at"]}
+        (out / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
+    return metrics
+
+
 def _next_model_id(models_dir: str | Path, kind: str, target: str, when: datetime) -> str:
     stem = f"{kind}-{target}-{when.strftime('%Y%m%d')}"
     nn = 1
@@ -375,8 +453,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--epochs", type=int, default=CONFIG["max_epochs"])
     ap.add_argument("--verbose", type=int, default=0)
     ap.add_argument("--time-budget", type=float, default=None,
-                    help="seconds; pause cleanly after this and resume on the next run")
+                    help="seconds; pause cleanly after this and resume on the next run (public data)")
+    ap.add_argument("--dataset", choices=["public", "sessions"], default="public")
+    ap.add_argument("--sessions-root", default="data/sessions")
+    ap.add_argument("--room")
+    ap.add_argument("--target", choices=["occupancy", "activity"], default="occupancy")
+    ap.add_argument("--allow-router", action="store_true",
+                    help="use router-mode sessions (development only; reports are marked)")
     a = ap.parse_args(argv)
+    if a.dataset == "sessions":
+        if not a.room:
+            ap.error("--dataset sessions needs --room")
+        m = run_sessions(a.sessions_root, a.room, a.target, a.out,
+                         None if a.no_save_model else a.models_dir, a.allow_router,
+                         {"max_epochs": a.epochs}, a.verbose)
+        print(summary_table([("cnn_lstm", s, v) for s, v in m["splits"].items()]))
+        print(f"wrote {Path(a.out) / m['run_id']}")
+        return 0
     m = run_public(a.out, None if a.no_save_model else a.models_dir, {"max_epochs": a.epochs},
                    verbose=a.verbose, time_budget=a.time_budget)
     if m is None:

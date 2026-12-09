@@ -106,15 +106,15 @@ def load_baseline(path: str | Path) -> Baseline:
     if path.suffix == ".npz":
         return Baseline.load(path)
     try:
-        from neurawave.sessions import load_session, read_amplitude
+        from neurawave.sessions import load_session
     except ImportError as exc:
         raise SystemExit("--baseline <session folder> needs neurawave.sessions (Areeb, task A2). "
                          "Until it is merged pass a .npz made with Baseline.save().") from exc
-    s = load_session(path)
-    if not s.is_baseline:
-        raise SystemExit(f"{path} is not a baseline session")
-    _, amp = read_amplitude(s)
-    return Baseline.fit(amp)
+    from neurawave.ml.dataset import session_baseline  # the same baseline as training
+    try:
+        return session_baseline(load_session(path))
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
 
 
 # --- MQTT ---------------------------------------------------------------------

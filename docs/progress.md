@@ -20,9 +20,32 @@ Last updated: 2026-12-05.
 | Team context and task files | Done: `AGENTS.md`, `docs/interfaces.md`, `docs/tasks/` |
 | GitHub remote | Not created yet (local repo only) |
 
-Tests: 64 passing (`uv run pytest`).
+Tests: 70 passing (`uv run pytest`).
 
 ## Done
+
+### 2026-12-09: B5 dataset from our recordings, built ahead of `sessions` (Abdul)
+- `ml/dataset.py`: `build_dataset(root, room=, target=, link_mode=)` ->
+  `WindowDataset`, following interfaces 3.4 exactly (baseline -> resample ->
+  clean -> 200/25 windows -> 80% label rule -> group columns).
+  `session_baseline()` is shared with `nw-gateway --baseline`, so training and
+  live use the same baseline.
+- `nw-train-baselines` / `nw-train-cnn-lstm --dataset sessions --room A
+  [--target activity] [--allow-router]`: session-wise 60/20/20 (CNN-LSTM early
+  stopping on the validation sessions) and leave-one-subject-out. Router-mode
+  data is refused without `--allow-router`; with it, reports are marked
+  "ROUTER-MODE DATA" and the dataset name ends in `-router`.
+- Built against interfaces 3.3 because `neurawave.sessions` (due Dec 9) is not
+  merged. Tests use `tests/fake_sessions.py`, a stand-in written from task A2;
+  they switch to the real module automatically when it exists. Delete the
+  stand-in then and check the tests still pass.
+- End-to-end test: synthetic sessions -> RF occupancy model -> `nw-gateway`
+  with the baseline loaded from its session folder -> replay of a recorded
+  session gives vacant->occupied->vacant and `visit_ended`.
+- **For recording (Areeb):** a segment shorter than 1.6 s never labels a window
+  (80% of 2 s). Keep `enter`/`leave` (and every labelled action) at least
+  2.5 s long, or the `enter_leave` class gets no training data. A room needs
+  about 10+ sessions for the 60/20/20 split to mean anything.
 
 ### 2026-12-09: B7 fall confirmation, offline on the public data (Abdul)
 - `ml/fall_confirm.py`: `FallConfirmer` (streaming M7 rule: confidence >= 0.70
