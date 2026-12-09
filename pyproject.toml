@@ -13,11 +13,13 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-ml = ["scikit-learn>=1.4,<1.5", "pandas>=2.1"]
+# matplotlib: confusion-matrix figures in reports/results (M4 FE-4)
+ml = ["scikit-learn>=1.4,<1.5", "pandas>=2.1", "matplotlib>=3.8,<3.10"]
 
 [project.scripts]
 nw-capture = "neurawave.tools.capture:main"
 nw-live = "neurawave.tools.live:main"
+nw-train-baselines = "neurawave.ml.train_baselines:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]
