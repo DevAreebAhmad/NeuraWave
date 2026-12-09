@@ -15,11 +15,15 @@ dependencies = [
 [project.optional-dependencies]
 # matplotlib: confusion-matrix figures in reports/results (M4 FE-4)
 ml = ["scikit-learn>=1.4,<1.5", "pandas>=2.1", "matplotlib>=3.8,<3.10"]
+# dl: CNN-LSTM (M4 FE-2). TensorFlow 2.16 needs NumPy < 2; imported only in ml/cnn_lstm.py
+# keras < 3.4: newer Keras 3 calls NumPy-2-only APIs (np.array(copy=None)) and fails on NumPy 1.26
+dl = ["tensorflow==2.16.*", "keras>=3.0.5,<3.4"]
 
 [project.scripts]
 nw-capture = "neurawave.tools.capture:main"
 nw-live = "neurawave.tools.live:main"
 nw-train-baselines = "neurawave.ml.train_baselines:main"
+nw-train-cnn-lstm = "neurawave.ml.cnn_lstm:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]
