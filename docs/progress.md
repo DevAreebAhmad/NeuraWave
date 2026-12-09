@@ -20,9 +20,31 @@ Last updated: 2026-12-05.
 | Team context and task files | Done: `AGENTS.md`, `docs/interfaces.md`, `docs/tasks/` |
 | GitHub remote | Not created yet (local repo only) |
 
-Tests: 47 passing (`uv run pytest`).
+Tests: 58 passing (`uv run pytest`).
 
 ## Done
+
+### 2026-12-09: B6 `nw-gateway` (Abdul)
+- `src/neurawave/gateway/`: `model.py` (loads `models/<id>` per `meta.json`,
+  cleans each window as in training, features or raw), `occupancy.py` (majority
+  of 3 windows, 3 s hold, `visit_ended`), `runner.py` (`nw-gateway`: serial or
+  `--file` replay, `--fast` on the receiver clock; MQTT via `messages` only;
+  health every 2 s; state on change and every 5 s; serial retry every 2 s;
+  paho reconnects and queues). Latency per window is logged.
+- Until Areeb's `neurawave.health` lands, an interim tracker with the same
+  interface (task A6) is used and a warning is logged; delete it then.
+  `--baseline <session folder>` needs `neurawave.sessions`; meanwhile a `.npz`
+  from `Baseline.save` works.
+- Tests (fake MQTT client, no broker): a simulated 12 s empty / 15 s walking /
+  12 s empty replay gives vacant->occupied, occupied->vacant and one
+  `visit_ended` (16.5 s), every message valid on its topic with the contract
+  QoS/retain. Processing latency in the replay: median 4.6 ms per window. The
+  simulator is for development only; these are not results.
+- Known delay by design: occupancy is published about 3.5 s after a change (3 s
+  hold plus smoothing), and a visit's end reads about 2 s late because the last
+  2 s window still contains the movement.
+- Still to do for Dec 19: a real occupancy model (needs B5 and recordings) and a
+  replay through Mosquitto into Asjad's dashboard.
 
 ### 2026-12-09: B4 first CNN-LSTM on the public data (Abdul)
 - `ml/cnn_lstm.py`, `nw-train-cnn-lstm`: Conv1D(64,5)-BN-ReLU-MaxPool x2,

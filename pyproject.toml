@@ -24,6 +24,7 @@ nw-capture = "neurawave.tools.capture:main"
 nw-live = "neurawave.tools.live:main"
 nw-train-baselines = "neurawave.ml.train_baselines:main"
 nw-train-cnn-lstm = "neurawave.ml.cnn_lstm:main"
+nw-gateway = "neurawave.gateway.runner:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]
