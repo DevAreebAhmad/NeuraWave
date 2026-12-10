@@ -5,7 +5,7 @@ Update it whenever something is finished or decided (newest entries at the top
 of each section). A new chat or a new teammate should be able to resume from
 this file plus `AGENTS.md`.
 
-Last updated: 2026-12-09.
+Last updated: 2026-12-10.
 
 ## Status at a glance
 
@@ -14,15 +14,27 @@ Last updated: 2026-12-09.
 | Live CSI from one ESP32-S3 (router mode) | Working: 100 packets/s, 0% loss |
 | Transmitter/receiver pair firmware | Not started (needs more boards) |
 | Signal pipeline (M2) | Done and tested |
-| Recording tool, sessions format | Specified in `docs/interfaces.md`, not built |
+| Recording tool, sessions format | `neurawave.sessions` done (A2); `nw-record` not built |
 | ML (M3–M7) | Motion index only; public dataset downloaded |
-| Server and dashboard (M8–M12) | C1–C7 done: sign-in and roles, MQTT ingest, live Overview, room detail, history + CSV, fake gateway (branch `asjad/server`) |
+| Server and dashboard (M8–M12) | C1–C7 done: sign-in and roles, MQTT ingest, live Overview, room detail, history + CSV, fake gateway (merged, PR #1) |
 | Team context and task files | Done: `AGENTS.md`, `docs/interfaces.md`, `docs/tasks/` |
-| GitHub remote | Not created yet (local repo only) |
+| GitHub remote | https://github.com/DevAreebAhmad/NeuraWave (public) |
 
-Tests: 84 passing (`uv run pytest`).
+Tests: 102 passing (`uv run pytest`).
 
 ## Done
+
+### 2026-12-10: `neurawave.sessions`, A2 (Areeb)
+- `load_session` validates session.json against interfaces 3.2 (format, id
+  pattern vs folder, room/date/subject/baseline consistency, labels, ordered
+  non-overlapping segments); `iter_sessions`; `read_amplitude`;
+  `write_synthetic_session` for tests. Same API as Abdul's stand-in; his branch
+  passes all tests with the real module.
+- Router mode: `read_amplitude` keeps the main channel shape only when two
+  shapes are really present (separation score: real router capture 114,
+  simulator and one-shape data at most 2.4; threshold 10).
+- Merged Asjad's PR #1 (C1–C7). Follow-ups asked: `nw-server create-user --role
+  staff` for the demo; log device offline/online into History.
 
 ### 2026-12-09: room detail and history, C6–C7 (Asjad, branch `asjad/server`)
 - Room detail page (M8 FE-3): live state, confidence, model, gateway, link
