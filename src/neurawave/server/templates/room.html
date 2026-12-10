@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}{{ room.name }}{% endblock %}
+{% block content %}
+<p class="crumb"><a href="{{ url_for('views.overview') }}">Overview</a> / {{ room.name }}</p>
+<div class="overview-head">
+  <h1>{{ room.name }}</h1>
+  <p class="conn" data-conn="connecting" aria-live="polite"><span class="dot"></span><span class="conn-text">Connecting</span></p>
+</div>
+
+<script type="application/json" id="initial-snapshot">{{ snap|tojson }}</script>
+
+<div class="detail-grid">
+  <div class="slots single">
+    <article class="slot" data-room="{{ view.id }}" data-status="{{ view.status }}">
+      <h2 class="slot-name">Current state</h2>
+      <div class="slot-state">
+        <svg class="slot-icon" aria-hidden="true"><use href="#i-{{ view.status }}"></use></svg>
+        <span class="slot-label">{{ view.label }}</span>
+      </div>
+      <p class="slot-timer" aria-label="Time in current state"></p>
+      <p class="slot-detail"></p>
+    </article>
+  </div>
+
+  <section class="card facts" data-room-fields="{{ view.id }}">
+    <h2>Detection</h2>
+    <dl>
+      <dt>In this state since</dt><dd data-field="since">{{ view.since|localtime(False) if view.since else 'Not reported' }}</dd>
+      <dt>Confidence</dt><dd data-field="confidence">{{ ((view.confidence * 100)|round|int ~ '%') if view.confidence is not none else 'Not reported' }}</dd>
+      <dt>Model</dt><dd data-field="model_id" class="mono">{{ view.model_id or 'Not reported' }}</dd>
+      <dt>Gateway</dt><dd data-field="gateway_id" class="mono">{{ view.gateway_id or 'Not reported' }}</dd>
+    </dl>
+    <h2>Link health</h2>
+    <dl>
+      <dt>Receiver</dt><dd data-field="receiver">{{ 'Not reported' if view.receiver_online is none else ('Disconnected' if not view.receiver_online else ('Unknown, no recent report' if view.status == 'offline' else 'Connected')) }}</dd>
+      <dt>Packet rate</dt><dd data-field="packet_rate">{{ ('%.1f /s'|format(view.packet_rate)) if view.packet_rate is not none else 'Not reported' }}</dd>
+      <dt>Packet loss</dt><dd data-field="loss">{{ ('%.1f%%'|format(view.loss_ratio * 100)) if view.loss_ratio is not none else 'Not reported' }}</dd>
+      <dt>Signal strength</dt><dd data-field="rssi">{{ (view.rssi ~ ' dBm') if view.rssi is not none else 'Not reported' }}</dd>
+      <dt>Wi-Fi channel</dt><dd data-field="channel">{{ view.channel if view.channel is not none else 'Not reported' }}</dd>
+      <dt>Last seen</dt><dd data-field="last_seen">{{ view.health_received_at|localtime(False) if view.health_received_at else 'Never' }}</dd>
+    </dl>
+    <p class="live-link">
+      {% if room.live_url %}
+        <a class="button" href="{{ room.live_url }}" target="_blank" rel="noopener noreferrer">Open live signal view</a>
+        <span class="hint">Opens the gateway's nw-live page. Raw signal data stays on the gateway.</span>
+      {% else %}
+        <span class="hint">No live signal link set for this room{% if current_user['role'] == 'admin' %}; add it below{% endif %}.</span>
+      {% endif %}
+    </p>
+  </section>
+</div>
+
+<section class="card">
+  <h2>Today's visits <span class="count" data-visits-count>{{ visits|length }}</span></h2>
+  <p class="hint" data-visits-empty {% if visits %}hidden{% endif %}>No visits have ended today.</p>
+  <div class="table-wrap">
+    <table class="table" data-visits="{{ view.id }}" {% if not visits %}hidden{% endif %}>
+      <thead><tr><th scope="col">Entered</th><th scope="col">Left</th><th scope="col">Duration</th></tr></thead>
+      <tbody>
+        {% for v in visits %}<tr><td>{{ v.start }}</td><td>{{ v.end }}</td><td>{{ v.duration }}</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p><a href="{{ url_for('views.history', room=view.id) }}">All visits for this room in History</a></p>
+</section>
+
+{% if current_user['role'] == 'admin' %}
+<section class="card">
+  <h2>Room settings <span class="role">admin</span></h2>
+  <form method="post" action="{{ url_for('views.room_settings', room_id=view.id) }}" class="form inline-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Live signal link (gateway nw-live page)
+      <input name="live_url" type="url" placeholder="http://192.168.1.20:8050" value="{{ room.live_url }}">
+    </label>
+    <label>Prolonged after (minutes)
+      <input name="prolonged_minutes" type="number" min="1" max="{{ max_prolonged }}" required value="{{ room.prolonged_minutes }}">
+    </label>
+    <button type="submit" class="button">Save settings</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='dashboard.js') }}"></script>
+<script src="{{ url_for('static', filename='room.js') }}"></script>
+{% endblock %}
