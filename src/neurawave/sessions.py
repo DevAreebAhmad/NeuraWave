@@ -163,17 +163,20 @@ def iter_sessions(root: str | Path) -> Iterator[Session]:
             yield load_session(p)
 
 
-def read_amplitude(session: Session) -> tuple[np.ndarray, np.ndarray]:
+def read_amplitude(session: Session, reference: np.ndarray | None = None
+                   ) -> tuple[np.ndarray, np.ndarray]:
     """Decode raw.nwraw into (t, amp).
 
     t:   (n,) float64, seconds since the first CSI frame (receiver clock, unwrapped)
     amp: (n, 52) float32 raw amplitude, before cleaning, with the first-word fix
 
     Router mode: when the router's replies come in two distinct channel shapes
-    (see preprocess.ShapeSplitter), only frames of the most common shape are
-    returned, so t has gaps; resample before windowing as usual. Which shape is
-    kept can differ between sessions, one more reason router-mode data is for
-    development only. Pair-mode sessions are returned unchanged.
+    (see preprocess.ShapeSplitter), only frames of one shape are returned, so t
+    has gaps and may not start at 0; resample before windowing as usual. The
+    kept shape is the one closest to `reference` (pass the day's
+    Baseline.reference, so session and baseline follow the same shape), or the
+    most common one without it. The live gateway makes the same choice with
+    ShapeFollower. Pair-mode sessions are returned unchanged.
     """
     frames = [f for f in FileSource(session.raw_path).frames() if len(f.iq) >= LLTF_IQ_LEN]
     if not frames:
@@ -182,15 +185,14 @@ def read_amplitude(session: Session) -> tuple[np.ndarray, np.ndarray]:
     t = (ts - ts[0]) / 1e6
     amp = amplitudes(np.stack([f.iq for f in frames]), np.array([f.first_word_invalid for f in frames]))
     if session.link_mode == "router":
-        keep = _main_shape(amp)
+        keep = _main_shape(amp, reference)
         t, amp = t[keep], amp[keep]
     return t, amp
 
 
-def _main_shape(amp: np.ndarray) -> np.ndarray:
-    """Boolean mask of the most common channel shape, or all True if there is one shape."""
-    if len(amp) < 2:
-        return np.ones(len(amp), dtype=bool)
+def _fit_shapes(amp: np.ndarray, reference: np.ndarray | None
+                ) -> tuple[ShapeSplitter, np.ndarray, int | None]:
+    """Fit the two shapes; return (splitter, labels, shape to keep or None if only one shape)."""
     splitter = ShapeSplitter()
     labels = splitter.fit(amp)
     x = splitter._normalise(amp)
@@ -198,8 +200,59 @@ def _main_shape(amp: np.ndarray) -> np.ndarray:
                       for k in range(splitter.n_shapes) if np.any(labels == k)])
     between = ((splitter.centroids[0] - splitter.centroids[1]) ** 2).sum()
     if between < _SHAPE_SEPARATION * within:
+        return splitter, labels, None
+    if reference is None:
+        return splitter, labels, 0
+    ref = splitter._normalise(np.asarray(reference, dtype=np.float32))
+    return splitter, labels, int(((splitter.centroids - ref) ** 2).sum(1).argmin())
+
+
+def _main_shape(amp: np.ndarray, reference: np.ndarray | None = None) -> np.ndarray:
+    """Boolean mask of the shape to keep, or all True if there is one shape."""
+    if len(amp) < 2:
         return np.ones(len(amp), dtype=bool)
-    return labels == 0
+    _, labels, keep = _fit_shapes(amp, reference)
+    return np.ones(len(amp), dtype=bool) if keep is None else labels == keep
+
+
+class ShapeFollower:
+    """Live counterpart of read_amplitude's router-mode shape choice.
+
+        follower = ShapeFollower(baseline.reference)
+        for frame in source.frames():
+            amp = amplitudes(frame.iq, ...)[0]
+            if follower.accept(amp): windower.push(...)
+
+    The first `warmup` packets (2 s at 100 Hz) are buffered to learn the
+    shapes and are not accepted. After that, with one shape every packet is
+    accepted; with two, only packets of the shape closest to `reference` (the
+    same rule as read_amplitude), tracking slow drift. Use it in router mode
+    only; call reset() when the receiver reconnects.
+    """
+
+    def __init__(self, reference: np.ndarray | None = None, warmup: int = 200) -> None:
+        self.reference = reference
+        self.warmup = warmup
+        self.reset()
+
+    def reset(self) -> None:
+        self._pending: list[np.ndarray] = []
+        self._splitter: ShapeSplitter | None = None
+        self.keep: int | None = None
+        self.ready = False
+
+    def accept(self, amp_row: np.ndarray) -> bool:
+        if not self.ready:
+            self._pending.append(np.asarray(amp_row, dtype=np.float32))
+            if len(self._pending) >= self.warmup:
+                splitter, _, self.keep = _fit_shapes(np.stack(self._pending), self.reference)
+                self._splitter = splitter if self.keep is not None else None
+                self._pending.clear()
+                self.ready = True
+            return False
+        if self._splitter is None:
+            return True
+        return self._splitter.label(amp_row) == self.keep
 
 
 def write_synthetic_session(path: str | Path, segments: list[tuple[str, float, float]],
