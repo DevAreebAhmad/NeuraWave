@@ -1,0 +1,7 @@
+{
+  "name": "baseline_v1",
+  "description": "The day's empty-room baseline (interfaces.md 3.1). Record it first each day, with nothing moved since setup.",
+  "steps": [
+    {"label": "empty", "seconds": 60, "delay": 10, "instruction": "Everyone out of the room, door closed, nothing moving. Press Space, then leave within 10 s."}
+  ]
+}
