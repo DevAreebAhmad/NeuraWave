@@ -129,6 +129,18 @@ t, amp = read_amplitude(s)
 for s in iter_sessions("data/sessions"): ...
 ```
 
+Router mode (development only): the router's replies come in two channel shapes,
+so `read_amplitude` keeps one. Pass the day's baseline so every session keeps the
+same shape as its baseline, and use `ShapeFollower` live so the gateway makes the
+same choice as training:
+
+```python
+baseline = Baseline.fit(read_amplitude(load_session(baseline_dir))[1])
+t, amp = read_amplitude(s, reference=baseline.reference)   # router: t may have gaps
+follower = ShapeFollower(baseline.reference)                 # gateway, router mode only
+if follower.accept(amp_row): ...                             # False during 2 s warm-up
+```
+
 ### 3.4 Turning sessions into windows (owned by Abdul)
 
 1. Load the day's baseline session and fit `preprocess.Baseline` on its amplitude.

@@ -5,7 +5,7 @@ Update it whenever something is finished or decided (newest entries at the top
 of each section). A new chat or a new teammate should be able to resume from
 this file plus `AGENTS.md`.
 
-Last updated: 2026-12-05.
+Last updated: 2026-12-10.
 
 ## Status at a glance
 
@@ -14,13 +14,13 @@ Last updated: 2026-12-05.
 | Live CSI from one ESP32-S3 (router mode) | Working: 100 packets/s, 0% loss |
 | Transmitter/receiver pair firmware | Not started (needs more boards) |
 | Signal pipeline (M2) | Done and tested |
-| Recording tool, sessions format | Specified in `docs/interfaces.md`, not built |
-| ML (M3–M7) | Motion index only; public dataset downloaded |
-| Server and dashboard (M8–M12) | Not started |
+| Recording tool, sessions format | `neurawave.sessions` done (A2); `nw-record` not built |
+| ML (M3–M7) | Public-data loader, features, RF/SVM/KNN and CNN-LSTM merged (PRs #2–#4); gateway (#5) needs changes; #6, #7 wait on #5 |
+| Server and dashboard (M8–M12) | C1–C7 done: sign-in and roles, MQTT ingest, live Overview, room detail, history + CSV, fake gateway (merged, PR #1) |
 | Team context and task files | Done: `AGENTS.md`, `docs/interfaces.md`, `docs/tasks/` |
-| GitHub remote | Not created yet (local repo only) |
+| GitHub remote | https://github.com/DevAreebAhmad/NeuraWave (public) |
 
-Tests: 58 passing (`uv run pytest`).
+Tests: 131 passing, 2 skipped without TensorFlow (`uv run pytest`).
 
 ## Done
 
@@ -46,6 +46,60 @@ Tests: 58 passing (`uv run pytest`).
 - Still to do for Dec 19: a real occupancy model (needs B5 and recordings) and a
   replay through Mosquitto into Asjad's dashboard.
 
+### 2026-12-10: `neurawave.health` (A6) and `ShapeFollower` (Areeb)
+- `health.HealthTracker`: packet rate over 1 s, loss over the last 10 s (an old
+  outage does not linger), RSSI/channel of the last frame, CRC errors via
+  `on_crc_errors(total)`, offline after a disconnect or 3 s without frames;
+  thread-safe. Replaces the gateway's interim tracker.
+- `sessions.ShapeFollower` (live) and `read_amplitude(s, reference=...)`
+  (training) keep the router shape closest to the day's baseline, so baseline,
+  sessions and the live gateway follow the same shape (gateway review item 1).
+
+### 2026-12-10: `neurawave.sessions`, A2 (Areeb)
+- `load_session` validates session.json against interfaces 3.2 (format, id
+  pattern vs folder, room/date/subject/baseline consistency, labels, ordered
+  non-overlapping segments); `iter_sessions`; `read_amplitude`;
+  `write_synthetic_session` for tests. Same API as Abdul's stand-in; his branch
+  passes all tests with the real module.
+- Router mode: `read_amplitude` keeps the main channel shape only when two
+  shapes are really present (separation score: real router capture 114,
+  simulator and one-shape data at most 2.4; threshold 10).
+- Merged Abdul's PRs #2–#4 (B1–B4) with review follow-ups (see PR comments).
+  PR #5 (gateway) needs changes: live input is not prepared like training
+  (router shapes, resampling, per-window cleaning).
+- Merged Asjad's PR #1 (C1–C7). Follow-ups asked: `nw-server create-user --role
+  staff` for the demo; log device offline/online into History.
+
+### 2026-12-09: room detail and history, C6–C7 (Asjad, branch `asjad/server`)
+- Room detail page (M8 FE-3): live state, confidence, model, gateway, link
+  health (receiver, packet rate, loss, RSSI, channel, last seen), today's
+  visits (refresh when a visit ends), link to the gateway's nw-live page.
+  Admin sets the link and the Prolonged limit per room.
+- History (M12 FE-1, FE-2, FE-4): visits or events, filters for local date
+  range, room, event type and minimum confidence, 50 per page, CSV export
+  with the same filters (local ISO times, Excel-safe cells).
+- Times shown in Asia/Karachi (`NW_TIMEZONE`), with a fixed UTC+5 fallback
+  for Windows machines without a time-zone database.
+- Checked live with Mosquitto + fake gateway + browser.
+- Next (Asjad): C8 extras (admin users page, profile) if time; Dec 19 check
+  with Abdul's nw-gateway.
+
+### 2026-12-09: server C1–C5 (Asjad, branch `asjad/server`)
+- `src/neurawave/server/`: Flask app factory, SQLite schema (WAL, foreign keys),
+  `nw-server init-db | create-admin | run`, rooms A and B seeded.
+- `nw-fake-gateway`: contract-correct state/event/health for any rooms, with
+  visits and both offline modes (no health; `receiver_online: false`).
+- MQTT ingest: `validate()` on every message, drops bad input, ignores older
+  state, dedupes `event_id`, records visits, reconnects after a broker restart.
+- Washroom Overview over SSE: Vacant, Occupied (timer), Prolonged, Offline,
+  Not ready; colour + icon + word; Offline decided on a server timer and never
+  shown as Vacant; light/dark; 360 px to wall display; no CDN.
+- Sign-in (hashed passwords), Admin/Staff with 403 in the API, 15 min idle
+  sign-out, lock after 5 failures, password change, CSRF on every POST.
+- Checked live with Mosquitto + fake gateway + browser: state changes reach the
+  page in under 1 s; Offline appears at 10 s. Dec 12 checkpoint met.
+- Next (Asjad): room detail (C6), history with filters and CSV (C7).
+
 ### 2026-12-09: B4 first CNN-LSTM on the public data (Abdul)
 - `ml/cnn_lstm.py`, `nw-train-cnn-lstm`: Conv1D(64,5)-BN-ReLU-MaxPool x2,
   LSTM(64), Dropout(0.3), softmax. Class-weighted loss, early stopping
@@ -70,6 +124,9 @@ Tests: 58 passing (`uv run pytest`).
   non-fall. Hyperparameters were not tuned on test folds; any tuning must use
   the validation groups only. Next: per-window normalisation and stronger
   regularisation, then pretrain on public data and fine-tune per room on ours.
+- Review (2026-12-10): do not report these CNN-LSTM numbers yet. Validation
+  groups take far more than 20% of training data in some folds, and early
+  stopping uses the unweighted validation loss. Fix both, then re-run.
 
 ### 2026-12-09: B3 classical baselines on the public data (Abdul)
 - `nw-train-baselines`: RF, SVM (RBF, standardised), KNN (k=5, standardised),
@@ -89,11 +146,11 @@ Tests: 58 passing (`uv run pytest`).
   | KNN | leave-one-participant-out | 70.1% | 0.610 | 51.0% | 37.6% |
 
 - Finding: hand-crafted features do not carry over to an unseen room or person
-  (fall sensitivity 33-56%, far below BO-2's 85%). A leaky random split (a
-  diagnostic only, not a result) gives about 90%, so the features hold signal;
-  the gap is domain shift, which is what the dataset's paper studies. This
-  supports SRS CON-1 (one model per room, trained on that room) and is the
-  baseline the CNN-LSTM (B4) has to beat.
+  (fall sensitivity 33-56%, far below BO-2's 85%). Caveat from review: in this
+  dataset room and person are confounded (one participant dominates two of the
+  three rooms) and folds are very uneven, so these splits cannot separate a
+  room effect from a person effect. Consistent with, but not evidence for, SRS
+  CON-1. RF figures vary by about 0.5 points between machines (under review).
 
 ### 2026-12-09: B2 M3 features (Abdul)
 - `features.extract_features` (`FEATURE_SET = "stat_fft_v1"`): per subcarrier
