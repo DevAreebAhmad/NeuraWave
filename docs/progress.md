@@ -20,9 +20,18 @@ Last updated: 2026-12-10.
 | Team context and task files | Done: `AGENTS.md`, `docs/interfaces.md`, `docs/tasks/` |
 | GitHub remote | https://github.com/DevAreebAhmad/NeuraWave (public) |
 
-Tests: 122 passing, 2 skipped without TensorFlow (`uv run pytest`).
+Tests: 131 passing, 2 skipped without TensorFlow (`uv run pytest`).
 
 ## Done
+
+### 2026-12-10: `neurawave.health` (A6) and `ShapeFollower` (Areeb)
+- `health.HealthTracker`: packet rate over 1 s, loss over the last 10 s (an old
+  outage does not linger), RSSI/channel of the last frame, CRC errors via
+  `on_crc_errors(total)`, offline after a disconnect or 3 s without frames;
+  thread-safe. Replaces the gateway's interim tracker.
+- `sessions.ShapeFollower` (live) and `read_amplitude(s, reference=...)`
+  (training) keep the router shape closest to the day's baseline, so baseline,
+  sessions and the live gateway follow the same shape (gateway review item 1).
 
 ### 2026-12-10: `neurawave.sessions`, A2 (Areeb)
 - `load_session` validates session.json against interfaces 3.2 (format, id
