@@ -1,0 +1,14 @@
+{
+  "name": "occupancy_v1",
+  "description": "30% milestone data, per subject per day (docs/tasks/areeb.md A3). No falls: those wait for FYP-II, the mat and the SRS 1.6.2 safety rules.",
+  "steps": [
+    {"label": "empty", "seconds": 60, "delay": 10, "instruction": "Everyone out of the room, door closed. The operator waits outside."},
+    {"label": "enter", "repeats": 10, "instruction": "Start outside. Space, walk in, close the door, stop just inside; Space. Then step out again for the next one."},
+    {"label": "leave", "repeats": 10, "instruction": "Start just inside. Space, open the door and walk out; Space. Then come back in for the next one."},
+    {"label": "walk", "seconds": 60, "instruction": "Walk slowly around the room, as you would at the sink and seat."},
+    {"label": "stand_still", "seconds": 60, "instruction": "Stand still near the seat, breathing normally."},
+    {"label": "sit_down", "repeats": 10, "instruction": "Stand in front of the seat. Space, sit down; Space once seated. Stand up again for the next one."},
+    {"label": "sit_still", "seconds": 120, "instruction": "Sit still on the seat, breathing normally."},
+    {"label": "stand_up", "repeats": 10, "instruction": "Sit on the seat. Space, stand up; Space once standing. Sit again for the next one."}
+  ]
+}
