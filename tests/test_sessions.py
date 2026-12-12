@@ -3,8 +3,8 @@ import json
 import numpy as np
 import pytest
 
-from neurawave.sessions import (Segment, SessionError, _main_shape, iter_sessions, load_session,
-                                read_amplitude, write_synthetic_session)
+from neurawave.sessions import (Segment, SessionError, ShapeFollower, _main_shape, iter_sessions,
+                                load_session, read_amplitude, write_synthetic_session)
 
 VISIT = [("empty", 0.0, 5.0), ("enter", 5.0, 7.0), ("walk", 7.0, 12.0), ("empty", 13.0, 18.0)]
 
@@ -93,3 +93,38 @@ def test_rejects_missing_field_and_bad_json(session):
     path.unlink()
     with pytest.raises(SessionError, match="no session.json"):
         load_session(session.path)
+
+
+def _two_shape_stream(n=1000, seed=0):
+    """Alternating packets of two clearly different shapes, about 60/40."""
+    rng = np.random.default_rng(seed)
+    level = np.linspace(20, 40, 52)
+    is_b = rng.random(n) < 0.4
+    base = np.where(is_b[:, None], level[::-1], level)
+    return (base * (1 + 0.02 * rng.standard_normal((n, 52)))).astype(np.float32), is_b, level
+
+
+def test_main_shape_follows_reference():
+    amp, is_b, level = _two_shape_stream()
+    assert np.array_equal(_main_shape(amp), ~is_b)                  # most common shape
+    assert np.array_equal(_main_shape(amp, reference=level[::-1] * 3), is_b)
+
+
+@pytest.mark.parametrize("reference", [None, "a", "b"])
+def test_shape_follower_matches_offline_choice(reference):
+    amp, is_b, level = _two_shape_stream()
+    ref = {None: None, "a": level, "b": level[::-1]}[reference]
+    f = ShapeFollower(ref, warmup=200)
+    accepted = np.array([f.accept(row) for row in amp])
+    assert not accepted[:200].any() and f.ready
+    assert np.array_equal(accepted[200:], _main_shape(amp, ref)[200:])
+
+
+def test_shape_follower_one_shape_accepts_all_after_warmup():
+    rng = np.random.default_rng(1)
+    amp = (np.linspace(20, 40, 52) * (1 + 0.02 * rng.standard_normal((400, 52)))).astype(np.float32)
+    f = ShapeFollower(warmup=100)
+    accepted = [f.accept(row) for row in amp]
+    assert not any(accepted[:100]) and all(accepted[100:])
+    f.reset()
+    assert not f.ready and f.accept(amp[0]) is False
