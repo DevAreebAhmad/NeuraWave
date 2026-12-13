@@ -1,6 +1,4 @@
-import importlib.util
 import json
-import sys
 
 import numpy as np
 import pytest
@@ -9,20 +7,10 @@ pytest.importorskip("sklearn")
 
 from neurawave.ml.dataset import build_dataset, label_windows
 
-REAL = importlib.util.find_spec("neurawave.sessions") is not None
-
-
 @pytest.fixture(scope="module")
 def sessions_api():
-    """The real neurawave.sessions if merged, else the stand-in in fake_sessions.py."""
-    if REAL:
-        import neurawave.sessions as api
-        yield api
-        return
-    import fake_sessions
-    sys.modules["neurawave.sessions"] = fake_sessions
-    yield fake_sessions
-    del sys.modules["neurawave.sessions"]
+    import neurawave.sessions as api
+    return api
 
 
 @pytest.fixture(scope="module")
@@ -48,7 +36,7 @@ class Seg:
 
 def test_label_rule_needs_80_percent():
     segs = [Seg("empty", 0.0, 3.0), Seg("walk", 3.5, 10.0)]
-    labels = label_windows(30, segs)  # window i spans [0.25 i, 0.25 i + 2)
+    labels = label_windows(np.arange(30) * 0.25, segs)  # window i spans [0.25 i, 0.25 i + 2)
     assert labels[0] == labels[4] == "empty"      # [1.0, 3.0) fully inside
     assert labels[5] == "empty"                   # [1.25, 3.25): 1.75 s = 87.5%
     assert labels[6] is None                      # [1.5, 3.5): 1.5 s = 75%
@@ -58,8 +46,16 @@ def test_label_rule_needs_80_percent():
 
 def test_segment_shorter_than_1_6_s_never_labels_a_window():
     # 80% of a 2 s window is 1.6 s: a 1.5 s "enter" segment yields no windows.
-    assert set(label_windows(60, [Seg("enter", 5.0, 6.5)])) == {None}
-    assert "enter" in label_windows(60, [Seg("enter", 5.0, 6.6)])
+    starts = np.arange(60) * 0.25
+    assert set(label_windows(starts, [Seg("enter", 5.0, 6.5)])) == {None}
+    assert "enter" in label_windows(starts, [Seg("enter", 5.0, 6.6)])
+
+
+def test_labels_follow_window_start_times():
+    # The same 1.8 s segment: a window starting at 0 s covers 1.4 s of it (dropped),
+    # one starting at 0.5 s (a router stream whose first kept frame is at 0.5 s)
+    # covers all 1.8 s. Labelling by index instead of start time would get it wrong.
+    assert label_windows([0.0, 0.5], [Seg("walk", 0.6, 2.4)]) == [None, "walk"]
 
 
 def test_build_occupancy_dataset(root):
@@ -106,7 +102,8 @@ def test_trained_model_drives_gateway_on_a_recorded_session(root, tmp_path):
     from test_gateway import FakeClient
 
     from neurawave.gateway.model import LoadedModel
-    from neurawave.gateway.runner import Gateway, InterimHealthTracker, Publisher, load_baseline, run_file
+    from neurawave.gateway.runner import Gateway, Publisher, load_baseline, run_file
+    from neurawave.health import HealthTracker
     from neurawave.ml.train_baselines import run_sessions
 
     run_sessions(str(root), "A", "occupancy", ["rf"], str(tmp_path / "r"), str(tmp_path / "m"),
@@ -114,7 +111,38 @@ def test_trained_model_drives_gateway_on_a_recorded_session(root, tmp_path):
     client = FakeClient()
     gw = Gateway("A", "gw", LoadedModel.from_dir(next((tmp_path / "m").glob("rf-occupancy-*"))),
                  load_baseline(root / "A-20261215-baseline"), Publisher(client, "lab", "A"),
-                 InterimHealthTracker("A", "gw"))
+                 HealthTracker("A", "gw"))
     run_file(gw, root / "A-20261215-S02-02" / "raw.nwraw", fast=True)
     types = [e["type"] for e in client.of("event")]
     assert types == ["occupancy_changed", "occupancy_changed", "visit_ended"]
+
+
+def test_training_windows_equal_gateway_windows(root, tmp_path):
+    """No train/serve skew: windows the gateway builds live from a recording are
+    the windows training built from the same recording."""
+    from test_gateway import FakeClient, P
+
+    from neurawave.gateway.model import LoadedModel
+    from neurawave.gateway.runner import Gateway, Publisher, load_baseline, run_file
+    from neurawave.health import HealthTracker
+    from neurawave.ml.dataset import session_baseline, session_windows
+    from neurawave.ml.train_baselines import run_sessions
+    from neurawave.sessions import load_session
+
+    run_sessions(str(root), "A", "occupancy", ["rf"], str(tmp_path / "r"), str(tmp_path / "m"),
+                 allow_router=True)
+    mdir = next((tmp_path / "m").glob("rf-occupancy-*"))
+    # Pair mode, so the live stream starts at the first frame like training (router
+    # mode first spends 2 s learning the shapes, which shifts the window grid).
+    meta = json.loads((mdir / "meta.json").read_text())
+    (mdir / "meta.json").write_text(json.dumps({**meta, "link_mode": "pair"}))
+    model = LoadedModel.from_dir(mdir)
+    seen = []
+    model.predict = lambda w: (seen.append(w.copy()), P(False))[1]
+    gw = Gateway("A", "gw", model, load_baseline(root / "A-20261215-baseline"),
+                 Publisher(FakeClient(), "lab", "A"), HealthTracker("A", "gw"))
+    session = load_session(root / "A-20261215-S01-01")
+    run_file(gw, session.path / "raw.nwraw", fast=True)
+
+    train, _ = session_windows(session, session_baseline(load_session(root / "A-20261215-baseline")))
+    assert len(seen) == len(train) and np.allclose(np.stack(seen), train, atol=1e-5)

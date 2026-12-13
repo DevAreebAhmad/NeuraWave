@@ -6,8 +6,12 @@ Per session, exactly as interfaces 3.4 says and as ``nw-gateway`` does live:
 
 1. the day's baseline session -> ``session_baseline()`` (``Baseline.fit`` on its
    raw amplitude; the gateway uses the same function);
-2. ``resample_uniform`` to 100 Hz, then ``preprocess.clean(amp, baseline)``;
-3. ``sliding_windows(x, 200, 25)``;
+2. ``read_amplitude(session, reference=baseline.reference)``, so in router mode
+   the session follows the baseline's channel shape, as ``ShapeFollower`` does
+   live;
+3. ``windows.CleanWindower``: 100 Hz grid, ``preprocess.clean(amp, baseline)``,
+   200/25 windows. The gateway runs the same class frame by frame, so live
+   windows equal training windows;
 4. a window takes a segment's label if at least 80% of its 2 s lies inside that
    one segment, otherwise it is dropped;
 5. every window keeps ``session_id``, ``subject``, ``room`` and its fine label,
@@ -25,8 +29,8 @@ from pathlib import Path
 import numpy as np
 
 from neurawave.labels import CLASSES, is_occupied, to_class
-from neurawave.preprocess import Baseline, clean, resample_uniform
-from neurawave.windows import HOP, WINDOW, sliding_windows
+from neurawave.preprocess import Baseline
+from neurawave.windows import HOP, WINDOW, CleanWindower
 
 RATE_HZ = 100.0
 LABEL_COVERAGE = 0.80
@@ -64,19 +68,18 @@ def session_baseline(session) -> Baseline:
     return Baseline.fit(amp)
 
 
-def label_windows(n_windows: int, segments, size: int = WINDOW, hop: int = HOP,
-                  rate_hz: float = RATE_HZ, coverage: float = LABEL_COVERAGE) -> list[str | None]:
+def label_windows(starts: np.ndarray, segments, span_s: float = WINDOW / RATE_HZ,
+                  coverage: float = LABEL_COVERAGE) -> list[str | None]:
     """Label of each window by the 80% rule, or ``None`` if no segment covers it.
 
-    Window ``i`` spans ``[i*hop, i*hop + size)`` frames of the 100 Hz grid, i.e.
-    seconds since the first frame, the same clock as ``segments``.
+    ``starts`` are window start times in seconds since the first frame of the
+    recording, the same clock as ``segments`` (``CleanWindower`` returns them;
+    in router mode the kept frames may not start at 0, so the offset matters).
     """
-    span = size / rate_hz
-    need = coverage * span
+    need = coverage * span_s
     out: list[str | None] = []
-    for i in range(n_windows):
-        start = i * hop / rate_hz
-        end = start + span
+    for start in np.asarray(starts, dtype=np.float64):
+        end = start + span_s
         label = None
         for seg in segments:
             if min(end, seg.end_s) - max(start, seg.start_s) >= need - 1e-9:
@@ -90,11 +93,10 @@ def session_windows(session, baseline: Baseline) -> tuple[np.ndarray, list[str |
     """Cleaned ``(n, 200, 52)`` windows of one session and their labels."""
     from neurawave.sessions import read_amplitude
 
-    t, amp = read_amplitude(session)
-    ts_us = np.round(np.asarray(t, dtype=np.float64) * 1e6).astype(np.int64)
-    _, amp = resample_uniform(ts_us, amp, RATE_HZ)
-    windows = sliding_windows(clean(amp, baseline), WINDOW, HOP)
-    return np.ascontiguousarray(windows, dtype=np.float32), label_windows(len(windows), session.segments)
+    t, amp = read_amplitude(session, reference=baseline.reference)
+    windows, starts = CleanWindower(baseline, **{k: PREPROCESS[k] for k in
+                                                 ("hampel_half_window", "smooth")}).run(t, amp)
+    return windows, label_windows(starts, session.segments)
 
 
 def build_dataset(root: str | Path = "data/sessions", *, room: str, target: str = "occupancy",

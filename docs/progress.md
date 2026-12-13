@@ -20,7 +20,7 @@ Last updated: 2026-12-11.
 | Team context and task files | Done: `AGENTS.md`, `docs/interfaces.md`, `docs/tasks/` |
 | GitHub remote | https://github.com/DevAreebAhmad/NeuraWave (public) |
 
-Tests: 169 passing, 1 skipped (`uv run pytest`).
+Tests: 177 passing, 1 skipped (`uv run pytest`).
 
 ## Done
 
@@ -57,24 +57,21 @@ Areeb's review (train/serve skew) addressed point by point:
 - `--sim` for trying it without hardware (saved as router mode and marked
   SIMULATED). Not yet run on the real board.
 
-### 2026-12-09: B5 dataset from our recordings, built ahead of `sessions` (Abdul)
+### 2026-12-13: B5 dataset from our recordings, on the real `sessions` (Abdul)
 - `ml/dataset.py`: `build_dataset(root, room=, target=, link_mode=)` ->
-  `WindowDataset`, following interfaces 3.4 exactly (baseline -> resample ->
-  clean -> 200/25 windows -> 80% label rule -> group columns).
-  `session_baseline()` is shared with `nw-gateway --baseline`, so training and
-  live use the same baseline.
+  `WindowDataset` per interfaces 3.4. Windows come from `windows.CleanWindower`
+  (the gateway's pipeline), sessions are read with
+  `read_amplitude(session, reference=baseline.reference)` so router sessions
+  follow the baseline's shape like `ShapeFollower` live, and labels use window
+  start times (a router stream need not start at 0). `session_baseline()` is
+  shared with `nw-gateway --baseline`.
 - `nw-train-baselines` / `nw-train-cnn-lstm --dataset sessions --room A
   [--target activity] [--allow-router]`: session-wise 60/20/20 (CNN-LSTM early
   stopping on the validation sessions) and leave-one-subject-out. Router-mode
-  data is refused without `--allow-router`; with it, reports are marked
-  "ROUTER-MODE DATA" and the dataset name ends in `-router`.
-- Built against interfaces 3.3 because `neurawave.sessions` (due Dec 9) is not
-  merged. Tests use `tests/fake_sessions.py`, a stand-in written from task A2;
-  they switch to the real module automatically when it exists. Delete the
-  stand-in then and check the tests still pass.
-- End-to-end test: synthetic sessions -> RF occupancy model -> `nw-gateway`
-  with the baseline loaded from its session folder -> replay of a recorded
-  session gives vacant->occupied->vacant and `visit_ended`.
+  data is refused without `--allow-router`; with it, reports say "ROUTER-MODE
+  DATA" and the dataset name ends in `-router`. `meta.json` records `link_mode`.
+- Tests now use Areeb's `neurawave.sessions`; the stand-in is deleted. New:
+  training windows equal the gateway's live windows on the same recording.
 - **For recording (Areeb):** a segment shorter than 1.6 s never labels a window
   (80% of 2 s). Keep `enter`/`leave` (and every labelled action) at least
   2.5 s long, or the `enter_leave` class gets no training data. A room needs
