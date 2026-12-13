@@ -31,8 +31,8 @@ Areeb's review (train/serve skew) addressed point by point:
    training records `link_mode` in `meta.json`.
 2. and 3. One pipeline for training and live: `windows.CleanWindower`
    resamples to 100 Hz on the receiver clock, cleans with `preprocess.clean()`
-   in blocks with enough margin (12 frames, 0.12 s look-ahead) that every row is
-   final, then cuts 200/25 windows. Tests show its windows equal batch
+   in blocks with enough margin (15 frames, at least the 12 the filters need;
+   0.15 s look-ahead) that every row is final, then cuts 200/25 windows. Tests show its windows equal batch
    `resample_uniform` + whole-recording `clean` + `sliding_windows` (max
    difference 1e-7), including on a replay through the gateway. `model.py`
    checks `rate_hz == 100`.
@@ -56,6 +56,27 @@ Areeb's review (train/serve skew) addressed point by point:
   second baseline; validates the manifest with `load_session` before exiting.
 - `--sim` for trying it without hardware (saved as router mode and marked
   SIMULATED). Not yet run on the real board.
+
+### 2026-12-13: first occupancy RF on Areeb's router recordings (Abdul) - development data
+- `nw-train-baselines --dataset sessions --room A --models rf --allow-router`
+  on A-20261212-S01-01 and A-20261213-S01-01 (router mode, one subject),
+  enter/leave dropped, leave-one-session-out. Run
+  `reports/results/20261213-1016-rf-roomA-router/` (ROUTER-MODE DATA, not a result).
+- It does not work yet: 82.3% accuracy only because 90% of windows are
+  occupied; macro F1 0.451, and **0 of 472 empty-room windows** were called
+  vacant on the other day, while 331 occupied windows were called vacant.
+- Why: a person sitting or standing still moves the signal less than the empty
+  room's own noise (motion index median: empty 2.5-3.3%, sit_still 1.6-2.7%,
+  stand_still 2.2-2.3%, walk 7.8-8.4%), and the baseline-normalised level
+  is not consistent across days. With one router link, "empty" and "someone
+  still" are not separable from these features. Only 60 s of empty room per
+  session also leaves 472 vacant windows against 4066 occupied.
+- Next: more empty-room data (the morning empty session), pair mode, and an
+  occupancy rule driven by entering/leaving movement rather than per-window
+  presence.
+- Replay of A-20261213-S01-01 through `nw-gateway --fast --dry-run` with this
+  model: valid state/event/health messages, visits published, processing
+  latency median 26 ms per window (+150 ms cleaning look-ahead).
 
 ### 2026-12-13: B5 dataset from our recordings, on the real `sessions` (Abdul)
 - `ml/dataset.py`: `build_dataset(root, room=, target=, link_mode=)` ->
