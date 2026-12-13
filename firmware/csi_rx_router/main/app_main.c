@@ -201,6 +201,9 @@ static void ping_gateway_start(void)
     esp_ping_config_t cfg = ESP_PING_DEFAULT_CONFIG();
     cfg.count = 0; /* forever */
     cfg.interval_ms = 1000 / CONFIG_NW_PING_HZ;
+    /* Do not wait for each reply: a busy router answers late, and a late
+     * reply still gives CSI. Without this the rate drops to 1/RTT. */
+    cfg.timeout_ms = cfg.interval_ms;
     cfg.data_size = 1;
     cfg.task_stack_size = 3072;
     cfg.target_addr.u_addr.ip4.addr = ip4_addr_get_u32(&ip.gw);
