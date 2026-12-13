@@ -66,8 +66,9 @@ def run_baselines(X: np.ndarray, y: np.ndarray, classes: Sequence[str], splits: 
     """Evaluate each model on every grouped split, write reports, save final models.
 
     ``X`` is ``(n, F)`` features, ``y`` class indices. ``splits`` maps a split
-    name either to the group label of every row (leave-one-group-out) or to a
-    dict of boolean ``train``/``val``/``test`` masks (fit on train, report test).
+    name to the group label of every row (leave-one-group-out), to a tuple
+    ``(labels, train_only_groups)`` (those groups always train, never test), or
+    to a dict of boolean ``train``/``val``/``test`` masks (fit on train, report test).
     Returns one ``metrics`` dict per model.
     """
     when = when or datetime.now()
@@ -87,9 +88,12 @@ def run_baselines(X: np.ndarray, y: np.ndarray, classes: Sequence[str], splits: 
                 folds[split].append({"validation": None if val_m is None else
                                      {"accuracy": val_m["accuracy"], "macro_f1": val_m["macro_f1"]}})
                 continue
-            pred, folds[split] = leave_one_group_out_predict(lambda: model_factory(kind), X, y, groups)
-            per_split[split] = evaluate(y, pred, classes, fall_class=fall_class,
-                                        fine_label=fine_label, fall_like=fall_like)
+            labels, train_only = groups if isinstance(groups, tuple) else (groups, ())
+            pred, folds[split] = leave_one_group_out_predict(lambda: model_factory(kind), X, y, labels,
+                                                             train_only=train_only)
+            m = pred >= 0
+            per_split[split] = evaluate(y[m], pred[m], classes, fall_class=fall_class,
+                                        fine_label=None if fl is None else fl[m], fall_like=fall_like)
         run_id = make_run_id(kind, dataset, when)
         metrics = {
             "run_id": run_id, "model": kind, "dataset": dataset, "data": data_info,
@@ -164,12 +168,15 @@ def run_public(models: Sequence[str], out_root: str, models_dir: str | None,
 
 
 def session_splits(ds, seed: int = SEED) -> dict:
-    """Session-wise 60/20/20 masks and, with 2+ subjects, leave-one-subject-out groups."""
+    """Session-wise 60/20/20 masks and, with 2+ subjects, leave-one-subject-out.
+
+    Empty-room sessions have no subject ("none"): in leave-one-subject-out they
+    always stay in training and are never a held-out "subject"."""
     from neurawave.ml.evaluate import session_split
 
     splits: dict = {"session_60_20_20": session_split(ds.session_id, seed=seed)}
     if len(set(ds.subject.tolist()) - {"none"}) >= 2:
-        splits["leave_one_subject_out"] = ds.subject
+        splits["leave_one_subject_out"] = (ds.subject, ("none",))
     return splits
 
 

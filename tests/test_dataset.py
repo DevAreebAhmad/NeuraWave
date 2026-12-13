@@ -89,6 +89,10 @@ def test_training_refuses_router_unless_allowed(root, tmp_path):
     assert set(res["splits"]) == {"session_60_20_20", "leave_one_subject_out"}
     summary = (tmp_path / "r" / res["run_id"] / "summary.md").read_text()
     assert "ROUTER-MODE DATA" in summary and res["dataset"] == "roomA-router"
+    loso = res["folds"]["leave_one_subject_out"]
+    assert [f["held_out"] for f in loso] == ["S-01", "S-02"]  # empty-room sessions only train
+    n_empty = int(sum(f["n_train"] for f in loso) - sum(f["n_test"] for f in loso))
+    assert n_empty > 0 and res["splits"]["leave_one_subject_out"]["n"] == sum(f["n_test"] for f in loso)
     split = res["data"]["split_sessions"]
     assert not set(split["train"]) & set(split["test"])  # sessions never shared
     meta = json.loads(next((tmp_path / "m").glob("rf-occupancy-*/meta.json")).read_text())

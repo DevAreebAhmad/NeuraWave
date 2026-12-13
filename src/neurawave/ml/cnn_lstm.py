@@ -400,11 +400,14 @@ def run_sessions(root: str, room: str, target: str, out_root: str, models_dir: s
                 fitted.append(CnnLstmClassifier(len(classes), cfg, SEED, verbose=verbose))
                 return fitted[-1]
 
-            pred, folds[split] = leave_one_group_out_predict(factory, ds.X, ds.y, groups,
-                                                             fit_groups=ds.session_id)
+            labels, train_only = groups if isinstance(groups, tuple) else (groups, ())
+            pred, folds[split] = leave_one_group_out_predict(factory, ds.X, ds.y, labels,
+                                                             fit_groups=ds.session_id,
+                                                             train_only=train_only)
             for f, m in zip(folds[split], fitted):
                 f.update(epochs=m.epochs_trained, **m.val_info)
-            per_split[split] = evaluate(ds.y, pred, classes, fine_label=ds.fine_label, **kw)
+            k = pred >= 0
+            per_split[split] = evaluate(ds.y[k], pred[k], classes, fine_label=ds.fine_label[k], **kw)
 
     dataset = f"room{room}" + ("-router" if allow_router else "")
     run_id = make_run_id("cnn_lstm", dataset, when)

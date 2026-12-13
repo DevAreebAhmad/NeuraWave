@@ -88,3 +88,21 @@ def test_pipeline_end_to_end(tmp_path):
 def test_unknown_model_kind():
     with pytest.raises(ValueError):
         make_model("xgb")
+
+
+def test_train_only_groups_are_never_a_test_fold():
+    X, y, room, _, _ = _toy()
+    seen = []
+
+    class Spy:
+        def fit(self, X_, y_):
+            seen.append(len(X_))
+            return self
+
+        def predict(self, X_):
+            return np.ones(len(X_), dtype=np.int64)
+
+    pred, folds = leave_one_group_out_predict(Spy, X, y, room, train_only=["R3"])
+    assert [f["held_out"] for f in folds] == ["R1", "R2"]
+    assert all(n == 80 for n in seen)  # R3 (40 rows) trains in both folds
+    assert (pred[room == "R3"] == -1).all() and (pred[room != "R3"] == 1).all()

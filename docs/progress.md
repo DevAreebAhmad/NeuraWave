@@ -20,7 +20,7 @@ Last updated: 2026-12-11.
 | Team context and task files | Done: `AGENTS.md`, `docs/interfaces.md`, `docs/tasks/` |
 | GitHub remote | https://github.com/DevAreebAhmad/NeuraWave (public) |
 
-Tests: 177 passing, 1 skipped (`uv run pytest`).
+Tests: 179 passing (1 more skipped without TensorFlow) (`uv run pytest`).
 
 ## Done
 
@@ -67,9 +67,11 @@ Areeb's review (train/serve skew) addressed point by point:
   shared with `nw-gateway --baseline`.
 - `nw-train-baselines` / `nw-train-cnn-lstm --dataset sessions --room A
   [--target activity] [--allow-router]`: session-wise 60/20/20 (CNN-LSTM early
-  stopping on the validation sessions) and leave-one-subject-out. Router-mode
-  data is refused without `--allow-router`; with it, reports say "ROUTER-MODE
-  DATA" and the dataset name ends in `-router`. `meta.json` records `link_mode`.
+  stopping on the validation sessions) and leave-one-subject-out, in which the
+  empty-room sessions (no subject) always stay in training and are never a
+  held-out "subject". Router-mode data is refused without `--allow-router`;
+  with it, reports say "ROUTER-MODE DATA" and the dataset name ends in
+  `-router`. `meta.json` records `link_mode`.
 - Tests now use Areeb's `neurawave.sessions`; the stand-in is deleted. New:
   training windows equal the gateway's live windows on the same recording.
 - **For recording (Areeb):** a segment shorter than 1.6 s never labels a window
