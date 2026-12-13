@@ -35,6 +35,9 @@ from neurawave.windows import HOP, WINDOW, CleanWindower
 RATE_HZ = 100.0
 LABEL_COVERAGE = 0.80
 TARGETS = {"occupancy": ("vacant", "occupied"), "activity": CLASSES}
+# enter/leave segments include time outside the room (occupancy_v1 protocol), so
+# they are neither vacant nor occupied for training (Areeb, Dec 13).
+OCCUPANCY_DROP = ("enter", "leave")
 PREPROCESS = {"hampel_half_window": 5, "smooth": 5, "baseline": True}  # for meta.json
 
 
@@ -89,21 +92,34 @@ def label_windows(starts: np.ndarray, segments, span_s: float = WINDOW / RATE_HZ
     return out
 
 
-def session_windows(session, baseline: Baseline) -> tuple[np.ndarray, list[str | None]]:
-    """Cleaned ``(n, 200, 52)`` windows of one session and their labels."""
+def session_windows(session, baseline: Baseline, keep=None) -> tuple[np.ndarray, list[str | None]]:
+    """Cleaned ``(n, 200, 52)`` windows of one session and their labels.
+
+    ``keep(label) -> bool`` keeps only some windows (all by default), so a long
+    recording does not hold every unlabelled window in memory."""
     from neurawave.sessions import read_amplitude
 
     t, amp = read_amplitude(session, reference=baseline.reference)
-    windows, starts = CleanWindower(baseline, **{k: PREPROCESS[k] for k in
-                                                 ("hampel_half_window", "smooth")}).run(t, amp)
-    return windows, label_windows(starts, session.segments)
+    windower = CleanWindower(baseline, **{k: PREPROCESS[k] for k in ("hampel_half_window", "smooth")})
+    wins, labels = [], []
+    for ti, row in zip(t, amp):
+        for w, start in windower.push(ti, row):
+            lab = label_windows([start], session.segments)[0]
+            if keep is None or keep(lab):
+                wins.append(w)
+                labels.append(lab)
+    X = np.stack(wins) if wins else np.empty((0, WINDOW, amp.shape[1]), np.float32)
+    return X, labels
 
 
 def build_dataset(root: str | Path = "data/sessions", *, room: str, target: str = "occupancy",
-                  link_mode: str = "pair") -> WindowDataset:
+                  link_mode: str = "pair", drop_labels=None) -> WindowDataset:
     """All labelled windows of ``room``'s non-baseline sessions in ``link_mode``.
 
-    ``target="occupancy"``: classes vacant/occupied via ``labels.is_occupied``.
+    ``target="occupancy"``: classes vacant/occupied via ``labels.is_occupied``;
+    ``enter``/``leave`` windows are dropped (``OCCUPANCY_DROP``), since those
+    segments include time outside the room. ``drop_labels`` overrides the
+    labels to drop for either target.
     ``target="activity"``: ``labels.CLASSES`` via ``labels.to_class``; windows whose
     label is not mapped yet (``sit_still``, open decision D1) are dropped.
     """
@@ -114,6 +130,9 @@ def build_dataset(root: str | Path = "data/sessions", *, room: str, target: str 
     if link_mode not in ("pair", "router"):
         raise ValueError("link_mode must be 'pair' or 'router'")
     classes = TARGETS[target]
+    if drop_labels is None:
+        drop_labels = OCCUPANCY_DROP if target == "occupancy" else ()
+    drop = set(drop_labels)
     root = Path(root)
     baselines: dict[str, Baseline] = {}
     parts: dict[str, list] = {k: [] for k in ("X", "y", "sid", "subj", "room", "fine")}
@@ -125,10 +144,9 @@ def build_dataset(root: str | Path = "data/sessions", *, room: str, target: str 
             raise ValueError(f"{s.session_id}: no baseline_session in session.json")
         if s.baseline_session not in baselines:
             baselines[s.baseline_session] = session_baseline(load_session(root / s.baseline_session))
-        windows, labels = session_windows(s, baselines[s.baseline_session])
+        windows, labels = session_windows(s, baselines[s.baseline_session],
+                                          keep=lambda lab: lab is not None and lab not in drop)
         for w, lab in zip(windows, labels):
-            if lab is None:
-                continue
             if target == "occupancy":
                 k = int(is_occupied(lab))
             else:

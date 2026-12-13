@@ -64,7 +64,7 @@ def test_build_occupancy_dataset(root):
     assert ds.classes == ("vacant", "occupied")
     assert set(ds.room) == {"A"} and "A-20261215-baseline" not in set(ds.session_id)
     assert set(ds.subject) == {"S-01", "S-02", "none"}
-    assert set(ds.fine_label) == {"empty", "enter", "walk"}
+    assert set(ds.fine_label) == {"empty", "walk"}  # enter/leave dropped for occupancy
     assert np.array_equal(ds.y, (ds.fine_label != "empty").astype(int))
     walk = ds.X[ds.fine_label == "walk"].std(axis=1).mean()
     empty = ds.X[ds.fine_label == "empty"].std(axis=1).mean()
@@ -150,3 +150,20 @@ def test_training_windows_equal_gateway_windows(root, tmp_path):
 
     train, _ = session_windows(session, session_baseline(load_session(root / "A-20261215-baseline")))
     assert len(seen) == len(train) and np.allclose(np.stack(seen), train, atol=1e-5)
+
+
+def test_occupancy_can_keep_enter_when_asked(root):
+    ds = build_dataset(root, room="A", target="occupancy", link_mode="router", drop_labels=())
+    assert "enter" in set(ds.fine_label)
+
+
+def test_few_sessions_use_leave_one_session_out():
+    from types import SimpleNamespace
+
+    from neurawave.ml.train_baselines import session_splits
+
+    ds = SimpleNamespace(session_id=np.repeat(["A-1", "A-2"], 5), subject=np.repeat(["S-01"], 10))
+    assert set(session_splits(ds)) == {"leave_one_session_out"}
+    ds = SimpleNamespace(session_id=np.repeat([f"A-{i}" for i in range(5)], 2),
+                         subject=np.repeat(["S-01", "S-02"], 5))
+    assert set(session_splits(ds)) == {"session_60_20_20", "leave_one_subject_out"}

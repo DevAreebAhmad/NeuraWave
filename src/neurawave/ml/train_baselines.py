@@ -168,13 +168,19 @@ def run_public(models: Sequence[str], out_root: str, models_dir: str | None,
 
 
 def session_splits(ds, seed: int = SEED) -> dict:
-    """Session-wise 60/20/20 masks and, with 2+ subjects, leave-one-subject-out.
+    """Splits by session, never by window.
 
-    Empty-room sessions have no subject ("none"): in leave-one-subject-out they
-    always stay in training and are never a held-out "subject"."""
+    5+ sessions: session-wise 60/20/20 masks (interfaces 3.4). Fewer: 60/20/20
+    cannot give every part a session, so leave-one-session-out (each session is
+    tested once by a model trained on the others). With 2+ subjects also
+    leave-one-subject-out, where empty-room sessions (subject "none") always
+    stay in training and are never a held-out "subject"."""
     from neurawave.ml.evaluate import session_split
 
-    splits: dict = {"session_60_20_20": session_split(ds.session_id, seed=seed)}
+    if len(set(ds.session_id.tolist())) >= 5:
+        splits: dict = {"session_60_20_20": session_split(ds.session_id, seed=seed)}
+    else:
+        splits = {"leave_one_session_out": ds.session_id}
     if len(set(ds.subject.tolist()) - {"none"}) >= 2:
         splits["leave_one_subject_out"] = (ds.subject, ("none",))
     return splits
@@ -184,7 +190,7 @@ def run_sessions(root: str, room: str, target: str, models: Sequence[str], out_r
                  models_dir: str | None, allow_router: bool = False) -> list[dict]:
     """Baselines on our recordings of one room (task B5)."""
     from neurawave.labels import FALL_LIKE
-    from neurawave.ml.dataset import PREPROCESS, build_dataset
+    from neurawave.ml.dataset import OCCUPANCY_DROP, PREPROCESS, build_dataset
 
     link_mode = "router" if allow_router else "pair"
     ds = build_dataset(root, room=room, target=target, link_mode=link_mode)
@@ -192,8 +198,12 @@ def run_sessions(root: str, room: str, target: str, models: Sequence[str], out_r
     splits = session_splits(ds)
     data_info = {"name": f"NeuraWave sessions, room {room}", "link_mode": link_mode,
                  "n_windows": len(ds), "sessions": ds.sessions,
-                 "split_sessions": {k: sorted(set(ds.session_id[m].tolist()))
-                                    for k, m in splits["session_60_20_20"].items()},
+                 "split_sessions": ({k: sorted(set(ds.session_id[m].tolist()))
+                                     for k, m in splits["session_60_20_20"].items()}
+                                    if "session_60_20_20" in splits else "leave_one_session_out"),
+                 "labels_dropped": list(OCCUPANCY_DROP) if target == "occupancy" else [],
+                 "fine_label_counts": {lab: int((ds.fine_label == lab).sum())
+                                       for lab in sorted(set(ds.fine_label.tolist()))},
                  "class_counts": {c: int((ds.y == i).sum()) for i, c in enumerate(ds.classes)}}
     activity = target == "activity"
     return run_baselines(

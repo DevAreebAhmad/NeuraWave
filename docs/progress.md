@@ -20,7 +20,7 @@ Last updated: 2026-12-11.
 | Team context and task files | Done: `AGENTS.md`, `docs/interfaces.md`, `docs/tasks/` |
 | GitHub remote | https://github.com/DevAreebAhmad/NeuraWave (public) |
 
-Tests: 179 passing (1 more skipped without TensorFlow) (`uv run pytest`).
+Tests: 181 passing (1 more skipped without TensorFlow) (`uv run pytest`).
 
 ## Done
 
@@ -72,6 +72,9 @@ Areeb's review (train/serve skew) addressed point by point:
   held-out "subject". Router-mode data is refused without `--allow-router`;
   with it, reports say "ROUTER-MODE DATA" and the dataset name ends in
   `-router`. `meta.json` records `link_mode`.
+- Occupancy drops `enter`/`leave` windows (those segments include time outside
+  the room). With fewer than 5 sessions, 60/20/20 cannot give every part a
+  session, so training uses leave-one-session-out instead.
 - Tests now use Areeb's `neurawave.sessions`; the stand-in is deleted. New:
   training windows equal the gateway's live windows on the same recording.
 - **For recording (Areeb):** a segment shorter than 1.6 s never labels a window
