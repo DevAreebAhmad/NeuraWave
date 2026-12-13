@@ -22,7 +22,10 @@ class Update:
 class OccupancyTracker:
     """Turns per-window predictions into the published room state.
 
-    ``occupancy`` is ``None`` until the first window arrives. Times of changes
+    ``occupancy`` is ``None`` (nothing is published; the dashboard shows Not
+    ready) until the vote is full and its result has held for ``hold_s``, the
+    same rule as any later change, so a start-up glitch can never publish a
+    state that flips straight back and leaves a phantom visit. Times of changes
     (``since``, visit ``start``/``end``) are when the smoothed result first
     disagreed, not when the 3 s hold ran out, so visit durations are not
     stretched by the hold.
@@ -36,6 +39,16 @@ class OccupancyTracker:
         self.confidence = 0.0
         self.since = 0.0
         self._disagree_since: float | None = None
+        self._first: tuple[str, float] | None = None  # (candidate occupancy, since)
+
+    def reset_votes(self) -> None:
+        """Forget recent windows (after a receiver reconnect), keep the published state.
+
+        Votes from before a gap must not combine with windows after it; any
+        pending change starts its 3 s hold again."""
+        self.recent.clear()
+        self._disagree_since = None
+        self._first = None
 
     def smoothed(self) -> tuple[str, str, float]:
         occ_votes = sum(p.occupied for p in self.recent)
@@ -52,8 +65,14 @@ class OccupancyTracker:
         occ, act, conf = self.smoothed()
         up = Update()
         if self.occupancy is None:
-            self.occupancy, self.activity, self.confidence, self.since = occ, act, conf, t
-            up.state_changed = True
+            if len(self.recent) < self.recent.maxlen:
+                return up
+            if self._first is None or self._first[0] != occ:
+                self._first = (occ, t)
+            if t - self._first[1] >= self.hold_s:
+                self.occupancy, self.activity, self.confidence = occ, act, conf
+                self.since, self._first = self._first[1], None
+                up.state_changed = True
             return up
         if occ != self.occupancy:
             if self._disagree_since is None:

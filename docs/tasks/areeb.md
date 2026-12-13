@@ -26,7 +26,7 @@ decoding and link statistics, the full M2 cleaning chain, `nw-capture`, `nw-live
 3. Create the shared Drive folder `NeuraWave/data/sessions/` and
    `NeuraWave/models/` for recordings and trained models (they are not in git).
 
-## A2. `neurawave.sessions` (due Dec 9; Abdul depends on it)
+## A2. `neurawave.sessions` (done Dec 10, PR #8)
 
 Implement interfaces section 3.3 exactly in `src/neurawave/sessions.py`:
 
@@ -45,7 +45,7 @@ Implement interfaces section 3.3 exactly in `src/neurawave/sessions.py`:
 
 **Done when:** tests round-trip a synthetic session and reject bad manifests.
 
-## A3. `nw-record`: the guided recording tool (M4 FE-5; Dec 8–12)
+## A3. `nw-record`: the guided recording tool (M4 FE-5; written Dec 11, test on the board)
 
 ```
 uv run nw-record --port /dev/ttyACM0 --room A --subject S-01 --protocol occupancy_v1
@@ -110,7 +110,7 @@ safety rules in SRS 1.6.2 (written consent, a second member present, mat only).
   starts with the baseline, then `occupancy_v1` for each subject.
 - Upload sessions to the Drive folder the same day.
 
-## A6. `neurawave.health` (M18 FE-1, gateway side; Dec 16–18)
+## A6. `neurawave.health` (M18 FE-1, gateway side; done Dec 10)
 
 `src/neurawave/health.py`:
 
@@ -119,6 +119,7 @@ class HealthTracker:
     def __init__(self, room: str, gateway_id: str): ...
     def on_frame(self, frame: CsiFrame) -> None: ...          # call for every frame
     def on_disconnect(self) -> None: ...                       # serial port lost
+    def on_crc_errors(self, total: int) -> None: ...          # decoder.crc_errors
     def message(self, now: float | None = None) -> dict:       # messages.health(...)
 ```
 
