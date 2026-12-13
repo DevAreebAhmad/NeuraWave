@@ -58,7 +58,7 @@ def evaluate(y_true: Sequence, y_pred: Sequence, classes: Sequence[str], *,
 
 def leave_one_group_out_predict(make_model: Callable[[], object], X: np.ndarray, y: np.ndarray,
                                 groups: Sequence[str], fit_groups: Sequence[str] | None = None,
-                                ) -> tuple[np.ndarray, list[dict]]:
+                                proba: bool = False) -> tuple[np.ndarray, list[dict]]:
     """Out-of-fold predictions: each group is predicted by a model that never saw it.
 
     ``make_model()`` must return a fresh, unfitted estimator. No tuning happens
@@ -66,11 +66,13 @@ def leave_one_group_out_predict(make_model: Callable[[], object], X: np.ndarray,
     true test set. With ``fit_groups``, the training rows' groups are passed as
     ``model.fit(X, y, groups=...)`` so a model can carve a grouped validation set
     out of its training data (early stopping), never out of the test group.
+    With ``proba=True`` the first value is ``(n, n_classes)`` class probabilities.
     """
     from sklearn.model_selection import LeaveOneGroupOut
 
     groups = np.asarray(groups)
     pred = np.full(len(y), -1, dtype=np.int64)
+    probs = np.zeros((len(y), int(np.max(y)) + 1)) if proba else None
     folds = []
     for train, test in LeaveOneGroupOut().split(X, y, groups):
         model = make_model()
@@ -78,10 +80,15 @@ def leave_one_group_out_predict(make_model: Callable[[], object], X: np.ndarray,
             model.fit(X[train], y[train])
         else:
             model.fit(X[train], y[train], groups=np.asarray(fit_groups)[train])
-        pred[test] = model.predict(X[test])
+        if proba:
+            p = model.predict_proba(X[test])
+            probs[np.ix_(test, np.asarray(model.classes_, dtype=int))] = p
+            pred[test] = np.argmax(probs[test], axis=1)
+        else:
+            pred[test] = model.predict(X[test])
         folds.append({"held_out": str(groups[test][0]), "n_train": int(len(train)),
                       "n_test": int(len(test)), "accuracy": float(np.mean(pred[test] == y[test]))})
-    return pred, folds
+    return (probs if proba else pred), folds
 
 
 def session_split(sessions: Sequence[str], fractions: tuple[float, float, float] = (0.6, 0.2, 0.2),

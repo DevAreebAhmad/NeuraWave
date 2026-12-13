@@ -1,0 +1,145 @@
+{
+  "run_id": "20261209-2142-fall_confirm-lixb123",
+  "model": "rf (stat_fft_v1 without motion_index)",
+  "dataset": "lixb123",
+  "citation": "X. Li et al., Electronics 15(22), 5415, 2026, doi:10.3390/electronics15225415 (CC BY 4.0)",
+  "rule": {
+    "confidence": 0.7,
+    "vote_windows": 3,
+    "still_s": 1.0,
+    "threshold": "per fold, keeps 90% of training falls"
+  },
+  "adaptations": [
+    "majority over 3 windows not testable: one window per clip",
+    "following 1 s = last 1 s of the same clip"
+  ],
+  "seed": 0,
+  "git_commit": "9ee1b316b8e35c0d203637b6ceca923760e35817",
+  "created_at": "2026-12-09T21:42:25+05:00",
+  "splits": {
+    "leave_one_room_out": {
+      "rules": {
+        "p_0.50": {
+          "fall_sensitivity": 0.32867132867132864,
+          "false_alarm_rate_fall_like": 0.07608695652173914,
+          "false_alarm_rate_all_non_falls": 0.06890012642225031,
+          "alarms": 250
+        },
+        "p_0.50_and_still": {
+          "fall_sensitivity": 0.32634032634032634,
+          "false_alarm_rate_fall_like": 0.07608695652173914,
+          "false_alarm_rate_all_non_falls": 0.0638432364096081,
+          "alarms": 241
+        },
+        "confidence_0.70": {
+          "fall_sensitivity": 0.03263403263403263,
+          "false_alarm_rate_fall_like": 0.0,
+          "false_alarm_rate_all_non_falls": 0.0006321112515802782,
+          "alarms": 15
+        },
+        "confidence_0.70_and_still": {
+          "fall_sensitivity": 0.03263403263403263,
+          "false_alarm_rate_fall_like": 0.0,
+          "false_alarm_rate_all_non_falls": 0.0006321112515802782,
+          "alarms": 15
+        }
+      },
+      "possible_fall_only": 0,
+      "folds": [
+        {
+          "held_out": "R01",
+          "n_train": 1181,
+          "n_test": 830,
+          "accuracy": 0.7855421686746988,
+          "still_threshold": 0.14776279341057688
+        },
+        {
+          "held_out": "R02",
+          "n_train": 1934,
+          "n_test": 77,
+          "accuracy": 0.7402597402597403,
+          "still_threshold": 0.1277984806567159
+        },
+        {
+          "held_out": "csR01",
+          "n_train": 907,
+          "n_test": 1104,
+          "accuracy": 0.8215579710144928,
+          "still_threshold": 0.17529853874903786
+        }
+      ]
+    },
+    "leave_one_participant_out": {
+      "rules": {
+        "p_0.50": {
+          "fall_sensitivity": 0.35664335664335667,
+          "false_alarm_rate_fall_like": 0.07391304347826087,
+          "false_alarm_rate_all_non_falls": 0.05056890012642225,
+          "alarms": 233
+        },
+        "p_0.50_and_still": {
+          "fall_sensitivity": 0.35664335664335667,
+          "false_alarm_rate_fall_like": 0.07391304347826087,
+          "false_alarm_rate_all_non_falls": 0.05056890012642225,
+          "alarms": 233
+        },
+        "confidence_0.70": {
+          "fall_sensitivity": 0.05827505827505827,
+          "false_alarm_rate_fall_like": 0.013043478260869565,
+          "false_alarm_rate_all_non_falls": 0.004424778761061947,
+          "alarms": 32
+        },
+        "confidence_0.70_and_still": {
+          "fall_sensitivity": 0.05827505827505827,
+          "false_alarm_rate_fall_like": 0.013043478260869565,
+          "false_alarm_rate_all_non_falls": 0.004424778761061947,
+          "alarms": 32
+        }
+      },
+      "possible_fall_only": 0,
+      "folds": [
+        {
+          "held_out": "P001",
+          "n_train": 1732,
+          "n_test": 279,
+          "accuracy": 0.8136200716845878,
+          "still_threshold": 0.14974862445007678
+        },
+        {
+          "held_out": "ycw",
+          "n_train": 1761,
+          "n_test": 250,
+          "accuracy": 0.752,
+          "still_threshold": 0.14743644027354336
+        },
+        {
+          "held_out": "yxd",
+          "n_train": 529,
+          "n_test": 1482,
+          "accuracy": 0.835357624831309,
+          "still_threshold": 0.10807339511197463
+        }
+      ]
+    }
+  },
+  "median_stillness_by_action": {
+    "bend": 0.0761474508486814,
+    "fall_backward": 0.07572300235455932,
+    "fall_forward": 0.07272565279847533,
+    "lie_down": 0.07337056902791274,
+    "none": 0.0652374229394004,
+    "pick_up": 0.22034543270686593,
+    "sit down": 0.0847615128719254,
+    "stand up": 0.08550302349086647,
+    "static": 0.06760547171495902,
+    "walk_fast": 0.11533302091742502,
+    "walk_slow": 0.10321221533972347
+  },
+  "n_windows": 2011,
+  "n_falls": 429,
+  "fall_like_actions": [
+    "bend",
+    "sit down",
+    "lie_down"
+  ]
+}
