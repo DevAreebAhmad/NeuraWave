@@ -20,9 +20,31 @@ Last updated: 2026-12-10.
 | Team context and task files | Done: `AGENTS.md`, `docs/interfaces.md`, `docs/tasks/` |
 | GitHub remote | https://github.com/DevAreebAhmad/NeuraWave (public) |
 
-Tests: 131 passing, 2 skipped without TensorFlow (`uv run pytest`).
+Tests: 154 passing, 1 skipped (`uv run pytest`).
 
 ## Done
+
+### 2026-12-13: B6 review fixes, PR #5 (Abdul)
+Areeb's review (train/serve skew) addressed point by point:
+1. Router mode: the gateway follows one shape with `sessions.ShapeFollower`
+   (reference = the baseline) when `meta.json` says `link_mode: router`;
+   training records `link_mode` in `meta.json`.
+2. and 3. One pipeline for training and live: `windows.CleanWindower`
+   resamples to 100 Hz on the receiver clock, cleans with `preprocess.clean()`
+   in blocks with enough margin (12 frames, 0.12 s look-ahead) that every row is
+   final, then cuts 200/25 windows. Tests show its windows equal batch
+   `resample_uniform` + whole-recording `clean` + `sliding_windows` (max
+   difference 1e-7), including on a replay through the gateway. `model.py`
+   checks `rate_hz == 100`.
+4. `--fast` is refused unless `--dry-run` (messages printed, never published).
+5. `on_disconnect` resets the windower, the shape follower, the receiver clock
+   and the votes (`OccupancyTracker.reset_votes()`).
+6. Latency: bounded deque (last 1000 windows), rolling summary logged every 60 s.
+7. `neurawave.health.HealthTracker` replaces the interim tracker; CRC errors
+   via `on_crc_errors()`.
+8. The first state needs a full vote held for 3 s, like any change, so a
+   start-up glitch cannot publish a phantom visit.
+9. Merged with main.
 
 ### 2026-12-09: B6 `nw-gateway` (Abdul)
 - `src/neurawave/gateway/`: `model.py` (loads `models/<id>` per `meta.json`,
