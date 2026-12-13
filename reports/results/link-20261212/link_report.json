@@ -1,0 +1,72 @@
+[
+  {
+    "file": "data/raw/packetloss-hostel-20261212.nwraw",
+    "frames": 278757,
+    "duration_s": 2829.0,
+    "mean_rate_hz": 98.54,
+    "delivered_vs_nominal": 0.9854,
+    "serial_lost": 0,
+    "serial_loss_ratio": 0.0,
+    "seq_resets": 0,
+    "crc_errors": 0,
+    "rate_per_s": {
+      "p5": 52.0,
+      "median": 101.0,
+      "p95": 129.0,
+      "min": 2,
+      "seconds_below_90": 480,
+      "seconds_below_50": 129,
+      "seconds": 2828
+    },
+    "gaps_s": {
+      "max": 1.011,
+      "over_0.1": 1123,
+      "over_0.5": 8,
+      "over_1.0": 1
+    },
+    "rssi_dbm": {
+      "mean": -48.5,
+      "min": -56,
+      "max": -44
+    },
+    "channels": [
+      11
+    ],
+    "lltf_only_frames": 1.0
+  },
+  {
+    "file": "data/raw/packetloss-hostel-20261212-1h.nwraw",
+    "frames": 138558,
+    "duration_s": 1400.4,
+    "mean_rate_hz": 98.94,
+    "delivered_vs_nominal": 0.9894,
+    "serial_lost": 0,
+    "serial_loss_ratio": 0.0,
+    "seq_resets": 0,
+    "crc_errors": 0,
+    "rate_per_s": {
+      "p5": 72.0,
+      "median": 100.0,
+      "p95": 128.0,
+      "min": 13,
+      "seconds_below_90": 353,
+      "seconds_below_50": 25,
+      "seconds": 1400
+    },
+    "gaps_s": {
+      "max": 1.142,
+      "over_0.1": 504,
+      "over_0.5": 1,
+      "over_1.0": 1
+    },
+    "rssi_dbm": {
+      "mean": -52.4,
+      "min": -62,
+      "max": -47
+    },
+    "channels": [
+      11
+    ],
+    "lltf_only_frames": 1.0
+  }
+]

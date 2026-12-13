@@ -5,17 +5,17 @@ Update it whenever something is finished or decided (newest entries at the top
 of each section). A new chat or a new teammate should be able to resume from
 this file plus `AGENTS.md`.
 
-Last updated: 2026-12-11.
+Last updated: 2026-12-13.
 
 ## Status at a glance
 
 | Area | State |
 |---|---|
-| Live CSI from one ESP32-S3 (router mode) | Working: 100 packets/s, 0% loss |
+| Live CSI from one ESP32-S3 (router mode) | Working; packet-loss test done (47 + 23 min, busy router): 98.5–98.9% of 100/s delivered, 0 serial loss |
 | Transmitter/receiver pair firmware | Not started (needs more boards) |
 | Signal pipeline (M2) | Done and tested |
-| Recording tool, sessions format | `neurawave.sessions` done (A2); `nw-record` written (A3, PR open), not yet tried on the board |
-| ML (M3–M7) | Public-data loader, features, RF/SVM/KNN and CNN-LSTM merged (PRs #2–#4); gateway (#5) needs changes; #6, #7 wait on #5 |
+| Recording tool, sessions format | Done (A2, A3); used on the board: Room A, 2 baselines + 4 sessions, router mode |
+| ML (M3–M7) | All merged (PRs #2–#7): public-data models, gateway replaying into the dashboard, fall confirmation, session dataset. Occupancy on router data: not reportable (see below) |
 | Server and dashboard (M8–M12) | C1–C7 done: sign-in and roles, MQTT ingest, live Overview, room detail, history + CSV, fake gateway (merged, PR #1) |
 | Team context and task files | Done: `AGENTS.md`, `docs/interfaces.md`, `docs/tasks/` |
 | GitHub remote | https://github.com/DevAreebAhmad/NeuraWave (public) |
@@ -23,6 +23,27 @@ Last updated: 2026-12-11.
 Tests: 181 passing (1 more skipped without TensorFlow) (`uv run pytest`).
 
 ## Done
+
+### 2026-12-13: Room A recordings and packet-loss test (Areeb)
+- Firmware: the router-mode ping no longer waits for each reply
+  (`timeout_ms = interval`). A busy router (pearl10, RTT ~250 ms) cut the rate
+  to 1/RTT (~5/s); now ~100/s. Late replies still give CSI.
+- Packet loss (SRS PER-5), `scripts/link_report.py`, output in
+  `reports/results/link-20261212/`: 47.2 min and 23.3 min on a busy hostel
+  router (pearl10, ch 11): 98.5% and 98.9% of the nominal 100/s delivered,
+  0 frames lost on the serial link, 0 CRC errors, longest gap 1.1 s; the
+  per-second rate is uneven (17–25% of seconds below 90/s). Not one full hour.
+- Room A = Areeb's hostel room, board taped to the wall, router pearl14
+  (outside the room, ch 11, single channel shape, ~100/s). Sessions:
+  A-20261212-baseline, A-20261212-S01-01, A-20261213-baseline,
+  A-20261213-S01-01, A-20261213-S01-02, A-20261213-S00-01 (all router mode).
+  **A second person was asleep in the room** in A-20261213-baseline,
+  -S01-01 and -S01-02 (noted in each session.json): their `empty` segments
+  are not vacant. Enter/leave were recorded alone, so those segments include
+  time outside the room.
+- Retrained Abdul's RF (leave-one-session-out) on all sessions without those
+  `empty` segments: still 0 of 470 vacant windows recognised; too little real
+  empty-room data in router mode. Occupancy accuracy is not reported.
 
 ### 2026-12-13: B6 review fixes, PR #5 (Abdul)
 Areeb's review (train/serve skew) addressed point by point:
