@@ -20,9 +20,31 @@ Last updated: 2026-12-11.
 | Team context and task files | Done: `AGENTS.md`, `docs/interfaces.md`, `docs/tasks/` |
 | GitHub remote | https://github.com/DevAreebAhmad/NeuraWave (public) |
 
-Tests: 131 passing, 2 skipped without TensorFlow (`uv run pytest`).
+Tests: 154 passing, 1 skipped (`uv run pytest`).
 
 ## Done
+
+### 2026-12-13: B6 review fixes, PR #5 (Abdul)
+Areeb's review (train/serve skew) addressed point by point:
+1. Router mode: the gateway follows one shape with `sessions.ShapeFollower`
+   (reference = the baseline) when `meta.json` says `link_mode: router`;
+   training records `link_mode` in `meta.json`.
+2. and 3. One pipeline for training and live: `windows.CleanWindower`
+   resamples to 100 Hz on the receiver clock, cleans with `preprocess.clean()`
+   in blocks with enough margin (12 frames, 0.12 s look-ahead) that every row is
+   final, then cuts 200/25 windows. Tests show its windows equal batch
+   `resample_uniform` + whole-recording `clean` + `sliding_windows` (max
+   difference 1e-7), including on a replay through the gateway. `model.py`
+   checks `rate_hz == 100`.
+4. `--fast` is refused unless `--dry-run` (messages printed, never published).
+5. `on_disconnect` resets the windower, the shape follower, the receiver clock
+   and the votes (`OccupancyTracker.reset_votes()`).
+6. Latency: bounded deque (last 1000 windows), rolling summary logged every 60 s.
+7. `neurawave.health.HealthTracker` replaces the interim tracker; CRC errors
+   via `on_crc_errors()`.
+8. The first state needs a full vote held for 3 s, like any change, so a
+   start-up glitch cannot publish a phantom visit.
+9. Merged with main.
 
 ### 2026-12-11: `nw-record`, A3 (Areeb)
 - Guided recording: 5 s link check (>= 90/s, <= 5% loss), protocol steps from
@@ -34,6 +56,28 @@ Tests: 131 passing, 2 skipped without TensorFlow (`uv run pytest`).
   second baseline; validates the manifest with `load_session` before exiting.
 - `--sim` for trying it without hardware (saved as router mode and marked
   SIMULATED). Not yet run on the real board.
+
+### 2026-12-09: B6 `nw-gateway` (Abdul)
+- `src/neurawave/gateway/`: `model.py` (loads `models/<id>` per `meta.json`,
+  cleans each window as in training, features or raw), `occupancy.py` (majority
+  of 3 windows, 3 s hold, `visit_ended`), `runner.py` (`nw-gateway`: serial or
+  `--file` replay, `--fast` on the receiver clock; MQTT via `messages` only;
+  health every 2 s; state on change and every 5 s; serial retry every 2 s;
+  paho reconnects and queues). Latency per window is logged.
+- Until Areeb's `neurawave.health` lands, an interim tracker with the same
+  interface (task A6) is used and a warning is logged; delete it then.
+  `--baseline <session folder>` needs `neurawave.sessions`; meanwhile a `.npz`
+  from `Baseline.save` works.
+- Tests (fake MQTT client, no broker): a simulated 12 s empty / 15 s walking /
+  12 s empty replay gives vacant->occupied, occupied->vacant and one
+  `visit_ended` (16.5 s), every message valid on its topic with the contract
+  QoS/retain. Processing latency in the replay: median 4.6 ms per window. The
+  simulator is for development only; these are not results.
+- Known delay by design: occupancy is published about 3.5 s after a change (3 s
+  hold plus smoothing), and a visit's end reads about 2 s late because the last
+  2 s window still contains the movement.
+- Still to do for Dec 19: a real occupancy model (needs B5 and recordings) and a
+  replay through Mosquitto into Asjad's dashboard.
 
 ### 2026-12-10: `neurawave.health` (A6) and `ShapeFollower` (Areeb)
 - `health.HealthTracker`: packet rate over 1 s, loss over the last 10 s (an old
