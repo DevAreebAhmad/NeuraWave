@@ -76,4 +76,8 @@ def create_app(config: dict | None = None) -> Flask:
         ingest = Ingest(str(db_path), app.config["SITE"], live)
         ingest.start(app.config["MQTT_HOST"], app.config["MQTT_PORT"])
         app.extensions["nw_ingest"] = ingest
+        from .device_monitor import DeviceMonitor
+        monitor = DeviceMonitor(str(db_path), live)
+        monitor.start()
+        app.extensions["nw_monitor"] = monitor
     return app

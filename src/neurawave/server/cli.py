@@ -1,7 +1,8 @@
 """nw-server: set up and run the NeuraWave server.
 
     nw-server init-db                      create data/server/neurawave.db, seed rooms A and B
-    nw-server create-admin --username u    prompts for the password
+    nw-server create-user --username u [--role staff|admin]   prompts for the password
+    nw-server create-admin --username u    same as create-user --role admin
     nw-server run [--host 127.0.0.1] [--port 8000]
 
 Set NW_SECRET_KEY before `run` (see neurawave.server for all settings).
@@ -14,7 +15,7 @@ import logging
 import os
 import sys
 
-from .auth import create_user
+from .auth import ROLES, create_user
 from .db import DEFAULT_DB_PATH, connect, init_db
 
 
@@ -23,6 +24,10 @@ def main(argv: list[str] | None = None) -> int:
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("init-db", help="create the database and seed rooms (safe to re-run)")
+    user = sub.add_parser("create-user", help="create a Staff or Admin account")
+    user.add_argument("--username", required=True)
+    user.add_argument("--role", choices=ROLES, default="staff")
+    user.add_argument("--display-name", default="")
     admin = sub.add_parser("create-admin", help="create an Admin account")
     admin.add_argument("--username", required=True)
     admin.add_argument("--display-name", default="")
@@ -39,7 +44,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Database ready at {db_path} (site {site}, rooms A and B).")
         return 0
 
-    if args.command == "create-admin":
+    if args.command in ("create-user", "create-admin"):
+        role = "admin" if args.command == "create-admin" else args.role
         init_db(db_path, site)
         password = getpass.getpass("Password: ")
         if password != getpass.getpass("Repeat password: "):
@@ -47,13 +53,13 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         conn = connect(db_path)
         try:
-            create_user(conn, args.username, password, "admin", args.display_name)
+            create_user(conn, args.username, password, role, args.display_name)
         except ValueError as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 1
         finally:
             conn.close()
-        print(f"Admin {args.username!r} created.")
+        print(f"{role.capitalize()} {args.username!r} created.")
         return 0
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")

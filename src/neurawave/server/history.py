@@ -14,6 +14,7 @@ from datetime import date, timedelta, tzinfo
 from urllib.parse import urlencode
 
 from .. import messages
+from .device_monitor import SERVER_EVENT_TYPES
 from .timeutil import day_start, fmt_duration, fmt_time, iso_time
 
 PAGE_SIZE = 50
@@ -24,7 +25,11 @@ EVENT_LABELS = {
     "visit_ended": "Visit ended",
     "possible_fall": "Possible fall",
     "fall_detected": "Fall detected",
+    "device_offline": "Device offline",
+    "device_online": "Device online",
 }
+# Gateway events (MQTT) plus the server's own link events.
+ALL_EVENT_TYPES = (*messages.EVENT_TYPES, *SERVER_EVENT_TYPES)
 
 
 @dataclass
@@ -75,7 +80,7 @@ def parse_filters(args, room_ids: list[str]) -> Filters:
     if f.date_from and f.date_to and f.date_from > f.date_to:
         f.errors.append("From date is after To date; showing nothing until that is fixed.")
     etype = args.get("type", "")
-    if etype and etype not in messages.EVENT_TYPES:
+    if etype and etype not in ALL_EVENT_TYPES:
         f.errors.append(f"Unknown event type {etype!r}.")
     elif etype:
         f.event_type = etype
@@ -166,6 +171,10 @@ def event_details(etype: str, data: dict, tz: tzinfo) -> str:
     if etype == "visit_ended":
         return (f"{fmt_time(data['start'], tz, with_date=False)} to "
                 f"{fmt_time(data['end'], tz, with_date=False)}, {fmt_duration(data['duration_s'])}")
+    if etype == "device_offline":
+        return "Receiver unplugged" if data.get("reason") == "receiver_unplugged" else "No signal from gateway"
+    if etype == "device_online":
+        return f"Back online after {fmt_duration(data['offline_s'])}" if "offline_s" in data else "Back online"
     if "confidence" in data:
         return f"Confidence {round(data['confidence'] * 100)}%, model {data.get('model_id', '')}"
     return ""

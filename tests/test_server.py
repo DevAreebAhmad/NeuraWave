@@ -336,3 +336,21 @@ def test_overview_renders_every_state_with_icon_and_label(app, client):
 def test_live_state_wait_times_out():
     live = LiveState([])
     assert live.wait(live.version, timeout=0.01) == live.version
+
+
+def test_cli_create_user_staff_by_default(tmp_path, monkeypatch):
+    path = tmp_path / "cli2.db"
+    monkeypatch.setenv("NW_DB_PATH", str(path))
+    monkeypatch.setattr("getpass.getpass", lambda _prompt="": "long-enough-pw")
+    assert cli_main(["create-user", "--username", "nurse1"]) == 0
+    assert cli_main(["create-user", "--username", "boss2", "--role", "admin"]) == 0
+    conn = connect(path)
+    roles = dict(conn.execute("SELECT username, role FROM users").fetchall())
+    assert roles == {"nurse1": "staff", "boss2": "admin"}
+
+
+def test_favicon_is_public_and_linked(client):
+    r = client.get("/favicon.ico")
+    assert r.status_code == 301 and r.headers["Location"].endswith("/static/favicon.svg")
+    assert client.get("/static/favicon.svg").status_code == 200
+    assert 'rel="icon"' in client.get("/login").get_data(as_text=True)

@@ -174,6 +174,7 @@ a.button { text-decoration: none; display: inline-block; }
 .table th { font-size: .9rem; color: var(--muted); }
 .table tbody tr:hover { background: var(--bg); }
 .table tr[data-type="fall_detected"] td, .table tr[data-type="possible_fall"] td { color: var(--fall-ink); font-weight: 700; }
+.table tr[data-type="device_offline"] td { color: var(--offline-ink); font-weight: 700; }
 
 /* ---- history (M12) ---- */
 .filters { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); align-items: end; margin-bottom: .5rem; }

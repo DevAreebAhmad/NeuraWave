@@ -33,7 +33,7 @@ MIN_PASSWORD_LENGTH = 8
 ROLES = ("admin", "staff")
 
 # Endpoints reachable without signing in.
-PUBLIC_ENDPOINTS = {"auth.login", "static"}
+PUBLIC_ENDPOINTS = {"auth.login", "static", "views.favicon"}
 # Requests that are not user activity and must not extend the session.
 PASSIVE_ENDPOINTS = {"api.stream"}
 

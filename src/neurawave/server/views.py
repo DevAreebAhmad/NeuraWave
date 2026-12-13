@@ -13,7 +13,6 @@ import time
 from flask import (Blueprint, Response, abort, current_app, flash, redirect, render_template,
                    request, url_for)
 
-from .. import messages
 from . import history as hist
 from .auth import admin_required, login_required
 from .db import get_db, room_rows
@@ -35,6 +34,12 @@ def _room_or_404(room_id: str) -> dict:
     if not rows:
         abort(404)
     return rows[0]
+
+
+@bp.get("/favicon.ico")
+def favicon():
+    # Browsers ask for /favicon.ico before reading the page's <link>; public on purpose.
+    return redirect(url_for("static", filename="favicon.svg"), code=301)
 
 
 @bp.get("/rooms/<room_id>")
@@ -94,7 +99,7 @@ def history():
     pages = max(1, -(-total // hist.PAGE_SIZE))
     rooms = get_db().execute("SELECT id, name FROM rooms ORDER BY id").fetchall()
     return render_template("history.html", f=f, rows=rows, total=total, pages=pages,
-                           page_size=hist.PAGE_SIZE, rooms=rooms, event_types=messages.EVENT_TYPES,
+                           page_size=hist.PAGE_SIZE, rooms=rooms, event_types=hist.ALL_EVENT_TYPES,
                            event_labels=hist.EVENT_LABELS, tz_name=current_app.config["TIMEZONE"])
 
 

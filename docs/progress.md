@@ -24,6 +24,17 @@ Tests: 131 passing, 2 skipped without TensorFlow (`uv run pytest`).
 
 ## Done
 
+### 2026-12-13: server follow-ups from PR #1 review (Asjad, branch `asjad/followups`)
+- `nw-server create-user --username u --role staff|admin` (Staff is the
+  default; the demo signs in as Staff). `create-admin` still works.
+- Device offline/online transitions logged into History as `device_offline`
+  (reason `no_health` or `receiver_unplugged`) and `device_online` (with how
+  long it was offline). Made by the server on its own clock, not MQTT; the
+  MQTT contract is unchanged. No false outage when a retained state arrives
+  before the first health; a restart does not repeat the last transition.
+- Favicon (no more `/favicon.ico` 404).
+- Checked live with Mosquitto + fake gateway.
+
 ### 2026-12-11: `nw-record`, A3 (Areeb)
 - Guided recording: 5 s link check (>= 90/s, <= 5% loss), protocol steps from
   `protocols/*.json` (timed, repeated, optional start delay), Space/r/s/q keys,
