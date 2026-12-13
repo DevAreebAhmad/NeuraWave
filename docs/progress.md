@@ -5,7 +5,7 @@ Update it whenever something is finished or decided (newest entries at the top
 of each section). A new chat or a new teammate should be able to resume from
 this file plus `AGENTS.md`.
 
-Last updated: 2026-12-10.
+Last updated: 2026-12-11.
 
 ## Status at a glance
 
@@ -14,7 +14,7 @@ Last updated: 2026-12-10.
 | Live CSI from one ESP32-S3 (router mode) | Working: 100 packets/s, 0% loss |
 | Transmitter/receiver pair firmware | Not started (needs more boards) |
 | Signal pipeline (M2) | Done and tested |
-| Recording tool, sessions format | `neurawave.sessions` done (A2); `nw-record` not built |
+| Recording tool, sessions format | `neurawave.sessions` done (A2); `nw-record` written (A3, PR open), not yet tried on the board |
 | ML (M3–M7) | Public-data loader, features, RF/SVM/KNN and CNN-LSTM merged (PRs #2–#4); gateway (#5) needs changes; #6, #7 wait on #5 |
 | Server and dashboard (M8–M12) | C1–C7 done: sign-in and roles, MQTT ingest, live Overview, room detail, history + CSV, fake gateway (merged, PR #1) |
 | Team context and task files | Done: `AGENTS.md`, `docs/interfaces.md`, `docs/tasks/` |
@@ -45,6 +45,17 @@ Areeb's review (train/serve skew) addressed point by point:
 8. The first state needs a full vote held for 3 s, like any change, so a
    start-up glitch cannot publish a phantom visit.
 9. Merged with main.
+
+### 2026-12-11: `nw-record`, A3 (Areeb)
+- Guided recording: 5 s link check (>= 90/s, <= 5% loss), protocol steps from
+  `protocols/*.json` (timed, repeated, optional start delay), Space/r/s/q keys,
+  Ctrl+C saves. Key presses are mapped from the host clock to the receiver
+  clock using the least-delayed frame of the last 2 s (within 5 ms in tests).
+- Protocols: `occupancy_v1` (as in task A3), `baseline_v1` (60 s, 10 s delay
+  to leave the room). Refuses names as subjects, a missing day baseline, and a
+  second baseline; validates the manifest with `load_session` before exiting.
+- `--sim` for trying it without hardware (saved as router mode and marked
+  SIMULATED). Not yet run on the real board.
 
 ### 2026-12-09: B6 `nw-gateway` (Abdul)
 - `src/neurawave/gateway/`: `model.py` (loads `models/<id>` per `meta.json`,

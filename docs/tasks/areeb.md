@@ -45,7 +45,7 @@ Implement interfaces section 3.3 exactly in `src/neurawave/sessions.py`:
 
 **Done when:** tests round-trip a synthetic session and reject bad manifests.
 
-## A3. `nw-record`: the guided recording tool (M4 FE-5; Dec 8–12)
+## A3. `nw-record`: the guided recording tool (M4 FE-5; written Dec 11, test on the board)
 
 ```
 uv run nw-record --port /dev/ttyACM0 --room A --subject S-01 --protocol occupancy_v1

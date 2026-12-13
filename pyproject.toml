@@ -22,6 +22,7 @@ dl = ["tensorflow==2.16.*", "keras>=3.0.5,<3.4"]
 [project.scripts]
 nw-capture = "neurawave.tools.capture:main"
 nw-live = "neurawave.tools.live:main"
+nw-record = "neurawave.tools.record:main"
 nw-server = "neurawave.server.cli:main"
 nw-fake-gateway = "neurawave.server.fake_gateway:main"
 nw-train-baselines = "neurawave.ml.train_baselines:main"
