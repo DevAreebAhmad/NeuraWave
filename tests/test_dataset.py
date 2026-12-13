@@ -167,3 +167,11 @@ def test_few_sessions_use_leave_one_session_out():
     ds = SimpleNamespace(session_id=np.repeat([f"A-{i}" for i in range(5)], 2),
                          subject=np.repeat(["S-01", "S-02"], 5))
     assert set(session_splits(ds)) == {"session_60_20_20", "leave_one_subject_out"}
+
+
+def test_not_vacant_sessions_lose_their_empty_windows(root):
+    ds = build_dataset(root, room="A", target="occupancy", link_mode="router",
+                       not_vacant=["A-20261215-S01-01"])
+    one = ds.session_id == "A-20261215-S01-01"
+    assert one.any() and "empty" not in set(ds.fine_label[one])
+    assert "empty" in set(ds.fine_label[ds.session_id == "A-20261215-S01-02"])

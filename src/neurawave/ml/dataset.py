@@ -113,13 +113,16 @@ def session_windows(session, baseline: Baseline, keep=None) -> tuple[np.ndarray,
 
 
 def build_dataset(root: str | Path = "data/sessions", *, room: str, target: str = "occupancy",
-                  link_mode: str = "pair", drop_labels=None) -> WindowDataset:
+                  link_mode: str = "pair", drop_labels=None,
+                  not_vacant=()) -> WindowDataset:
     """All labelled windows of ``room``'s non-baseline sessions in ``link_mode``.
 
     ``target="occupancy"``: classes vacant/occupied via ``labels.is_occupied``;
     ``enter``/``leave`` windows are dropped (``OCCUPANCY_DROP``), since those
     segments include time outside the room. ``drop_labels`` overrides the
-    labels to drop for either target.
+    labels to drop for either target. ``not_vacant``: session ids whose
+    ``empty`` segments were not really empty (e.g. someone else asleep in the
+    room); their ``empty`` windows are dropped, never used as negatives.
     ``target="activity"``: ``labels.CLASSES`` via ``labels.to_class``; windows whose
     label is not mapped yet (``sit_still``, open decision D1) are dropped.
     """
@@ -144,8 +147,9 @@ def build_dataset(root: str | Path = "data/sessions", *, room: str, target: str 
             raise ValueError(f"{s.session_id}: no baseline_session in session.json")
         if s.baseline_session not in baselines:
             baselines[s.baseline_session] = session_baseline(load_session(root / s.baseline_session))
+        skip = drop | ({"empty"} if s.session_id in set(not_vacant) else set())
         windows, labels = session_windows(s, baselines[s.baseline_session],
-                                          keep=lambda lab: lab is not None and lab not in drop)
+                                          keep=lambda lab, skip=skip: lab is not None and lab not in skip)
         for w, lab in zip(windows, labels):
             if target == "occupancy":
                 k = int(is_occupied(lab))

@@ -187,13 +187,14 @@ def session_splits(ds, seed: int = SEED) -> dict:
 
 
 def run_sessions(root: str, room: str, target: str, models: Sequence[str], out_root: str,
-                 models_dir: str | None, allow_router: bool = False) -> list[dict]:
+                 models_dir: str | None, allow_router: bool = False,
+                 not_vacant: Sequence[str] = ()) -> list[dict]:
     """Baselines on our recordings of one room (task B5)."""
     from neurawave.labels import FALL_LIKE
     from neurawave.ml.dataset import OCCUPANCY_DROP, PREPROCESS, build_dataset
 
     link_mode = "router" if allow_router else "pair"
-    ds = build_dataset(root, room=room, target=target, link_mode=link_mode)
+    ds = build_dataset(root, room=room, target=target, link_mode=link_mode, not_vacant=not_vacant)
     X = cached_features(f"sessions-{room}-{target}-{link_mode}", ds.X)
     splits = session_splits(ds)
     data_info = {"name": f"NeuraWave sessions, room {room}", "link_mode": link_mode,
@@ -202,6 +203,7 @@ def run_sessions(root: str, room: str, target: str, models: Sequence[str], out_r
                                      for k, m in splits["session_60_20_20"].items()}
                                     if "session_60_20_20" in splits else "leave_one_session_out"),
                  "labels_dropped": list(OCCUPANCY_DROP) if target == "occupancy" else [],
+                 "not_vacant_sessions": list(not_vacant),
                  "fine_label_counts": {lab: int((ds.fine_label == lab).sum())
                                        for lab in sorted(set(ds.fine_label.tolist()))},
                  "class_counts": {c: int((ds.y == i).sum()) for i, c in enumerate(ds.classes)}}
@@ -224,6 +226,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--target", choices=["occupancy", "activity"], default="occupancy")
     ap.add_argument("--allow-router", action="store_true",
                     help="use router-mode sessions (development only; reports are marked)")
+    ap.add_argument("--not-vacant", default="",
+                    help="comma-separated session ids whose 'empty' segments were not really "
+                         "empty (someone else in the room); those windows are dropped")
     ap.add_argument("--models", nargs="+", choices=MODELS, default=list(MODELS))
     ap.add_argument("--out", default="reports/results")
     ap.add_argument("--models-dir", default="models")
@@ -234,7 +239,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not a.room:
             ap.error("--dataset sessions needs --room")
         results = run_sessions(a.sessions_root, a.room, a.target, a.models, a.out, models_dir,
-                               a.allow_router)
+                               a.allow_router, [s for s in a.not_vacant.split(",") if s])
     else:
         results = run_public(a.models, a.out, models_dir)
     rows = [(m["model"], s, v) for m in results for s, v in m["splits"].items()]
