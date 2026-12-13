@@ -11,8 +11,8 @@ from neurawave.features import extract_features
 from neurawave.frame import CsiFrame
 from neurawave.gateway.model import LoadedModel, Prediction
 from neurawave.gateway.occupancy import OccupancyTracker
-from neurawave.gateway.runner import (Gateway, InterimHealthTracker, Publisher, load_baseline,
-                                      receiver_clock, run_file)
+from neurawave.gateway.runner import Gateway, Publisher, load_baseline, main, receiver_clock, run_file
+from neurawave.health import HealthTracker
 from neurawave.preprocess import Baseline, clean, resample_uniform
 from neurawave.sources import FileSource, Simulator
 from neurawave.subcarriers import amplitudes
@@ -47,51 +47,75 @@ def feed(tr, seq, t0=0.0, dt=0.25):
     return out
 
 
-def test_first_window_sets_state_without_event():
+WARM = [False] * 16  # 4 s of vacant windows: the first state is published at 3.5 s
+
+
+def test_first_state_needs_full_vote_and_hold():
     tr = OccupancyTracker()
-    up = tr.feed(P(False), 10.0)
-    assert up.state_changed and not up.events and tr.occupancy == "vacant" and tr.since == 10.0
+    ups = feed(tr, WARM)
+    published = [(t, u) for t, u in ups if u.state_changed]
+    assert len(published) == 1 and not any(u.events for _, u in ups)
+    t, _ = published[0]
+    assert t == pytest.approx(3.5) and tr.occupancy == "vacant"
+    assert tr.since == pytest.approx(0.5)  # when the full vote first said vacant
+
+
+def test_startup_glitch_never_publishes_a_phantom_visit():
+    tr = OccupancyTracker()
+    ups = feed(tr, [True] * 3 + [False] * 20)
+    assert not any(u.events for _, u in ups)
+    assert [tr.occupancy] == ["vacant"] and sum(u.state_changed for _, u in ups) == 1
 
 
 def test_majority_vote_ignores_single_window():
     tr = OccupancyTracker()
-    feed(tr, [False] * 4 + [True] + [False] * 20)
+    feed(tr, WARM + [True] + [False] * 20)
     assert tr.occupancy == "vacant" and tr._disagree_since is None
 
 
 def test_change_needs_3s_of_disagreement():
     tr = OccupancyTracker()
     # 2 s occupied (8 windows) is not enough; it flips back.
-    ups = feed(tr, [False] * 4 + [True] * 8 + [False] * 8)
+    ups = feed(tr, WARM + [True] * 8 + [False] * 8)
     assert tr.occupancy == "vacant" and not any(u.events for _, u in ups)
-    # 4 s occupied flips after 3 s of smoothed disagreement.
     tr = OccupancyTracker()
-    ups = feed(tr, [False] * 4 + [True] * 16)
+    ups = feed(tr, WARM + [True] * 16)
     flips = [(t, u) for t, u in ups if u.events]
     assert len(flips) == 1
     t, u = flips[0]
     assert u.events == [("occupancy_changed", {"from": "vacant", "to": "occupied"})]
-    onset = 5 * 0.25  # second True window makes the majority
+    onset = 17 * 0.25  # the second True window makes the majority
     assert t == pytest.approx(onset + 3.0) and tr.since == pytest.approx(onset)
 
 
 def test_visit_ended_has_start_end_duration():
     tr = OccupancyTracker()
-    ups = feed(tr, [False] * 4 + [True] * 40 + [False] * 20)
+    ups = feed(tr, WARM + [True] * 40 + [False] * 20)
     events = [e for _, u in ups for e in u.events]
     assert [e[0] for e in events] == ["occupancy_changed", "occupancy_changed", "visit_ended"]
     visit = events[2][1]
-    assert visit["start"] == pytest.approx(1.25) and visit["end"] == pytest.approx(11.25)
+    assert visit["start"] == pytest.approx(4.25) and visit["end"] == pytest.approx(14.25)
     assert visit["duration_s"] == pytest.approx(10.0)
     messages.event("A", "visit_ended", visit, ts=20.0)  # passes the contract
 
 
+def test_reset_votes_restarts_the_hold():
+    tr = OccupancyTracker()
+    ups = feed(tr, WARM + [True] * 10)  # 2 s into a change
+    assert tr._disagree_since is not None
+    tr.reset_votes()
+    assert not tr.recent and tr._disagree_since is None and tr.occupancy == "vacant"
+    ups = feed(tr, [True] * 10, t0=10.0)  # 3 windows to fill the vote, then 3 s again
+    assert not any(u.events for _, u in ups)
+
+
 def test_activity_change_publishes_state():
     tr = OccupancyTracker()
-    tr.feed(P(True, "walk_stand"), 0)
-    ups = [tr.feed(P(True, "sit_stand"), t) for t in (0.25, 0.5)]
-    assert tr.activity == "sit_stand" and any(u.state_changed for u in ups)
+    for i in range(16):
+        tr.feed(P(True, "walk_stand"), i * 0.25)
     assert tr.occupancy == "occupied"
+    ups = [tr.feed(P(True, "sit_stand"), 4 + i * 0.25) for i in range(2)]
+    assert tr.activity == "sit_stand" and any(u.state_changed for u in ups)
 
 
 # --- health and robustness -------------------------------------------------------
@@ -101,21 +125,8 @@ def _frame(seq, t):
                     channel=6, flags=0, rate=11, iq=np.ones(128, dtype=np.int8), host_time=t)
 
 
-def test_interim_health_goes_offline():
-    h = InterimHealthTracker("A", "gw")
-    for i in range(100):
-        h.on_frame(_frame(i + 1, 100 + i / 100))
-    m = h.message(101.0)
-    assert m["receiver_online"] and m["packet_rate"] == pytest.approx(100, abs=1)
-    assert not h.message(105.0)["receiver_online"]  # 3 s without frames
-    h.on_disconnect()
-    m = h.message(101.0)
-    assert not m["receiver_online"] and m["packet_rate"] == 0
-    messages.validate("health", m)
-
-
 def test_publisher_never_raises():
-    Publisher(FakeClient(fail=True), "lab", "A").send("health", InterimHealthTracker("A", "g").message(1.0))
+    Publisher(FakeClient(fail=True), "lab", "A").send("health", HealthTracker("A", "g").message(1.0))
 
 
 # --- end to end: replay a recording ---------------------------------------------
@@ -164,7 +175,7 @@ def test_replay_publishes_expected_messages(replay_setup):
     client = FakeClient()
     model = LoadedModel.from_dir(mdir)
     gw = Gateway("A", "gw-test", model, load_baseline(base), Publisher(client, "lab", "A"),
-                 InterimHealthTracker("A", "gw-test"))
+                 HealthTracker("A", "gw-test"))
     run_file(gw, raw, fast=True)
 
     for kind in ("state", "event", "health"):
@@ -191,13 +202,13 @@ def test_disconnect_keeps_health_and_resets_windows(replay_setup):
     raw, mdir, base = replay_setup
     client = FakeClient()
     gw = Gateway("A", "gw", LoadedModel.from_dir(mdir), load_baseline(base),
-                 Publisher(client, "lab", "A"), InterimHealthTracker("A", "gw"))
+                 Publisher(client, "lab", "A"), HealthTracker("A", "gw"))
     frames = receiver_clock(FileSource(raw).frames(), 1000.0)
     for _ in range(300):
         fr, now = next(frames)
         gw.on_frame(fr, now)
     gw.on_disconnect()
-    assert len(gw.windower._rows) == 0
+    assert gw.windower._k == 0 and not gw.tracker.recent
     for k in range(1, 4):
         gw.tick(now + 2.0 * k)
     last = client.of("health")[-1]
@@ -208,10 +219,78 @@ def test_model_requires_baseline(replay_setup):
     _, mdir, _ = replay_setup
     with pytest.raises(ValueError, match="baseline"):
         Gateway("A", "gw", LoadedModel.from_dir(mdir), None, Publisher(FakeClient(), "lab", "A"),
-                InterimHealthTracker("A", "gw"))
+                HealthTracker("A", "gw"))
 
 
 def test_rejects_fall_model(tmp_path):
     (tmp_path / "meta.json").write_text(json.dumps({"format": "nw-model/1", "target": "fall"}))
     with pytest.raises(ValueError, match="occupancy or activity"):
         LoadedModel.from_dir(tmp_path)
+
+
+def test_fast_replay_refused_without_dry_run(replay_setup):
+    raw, mdir, base = replay_setup
+    with pytest.raises(SystemExit):
+        main(["--room", "A", "--file", str(raw), "--fast", "--model", str(mdir), "--baseline", str(base)])
+
+
+def test_fast_dry_run_prints_contract_messages(replay_setup, capsys):
+    raw, mdir, base = replay_setup
+    assert main(["--room", "A", "--file", str(raw), "--fast", "--dry-run",
+                 "--model", str(mdir), "--baseline", str(base)]) == 0
+    lines = [ln.split(" ", 1) for ln in capsys.readouterr().out.splitlines()]
+    kinds = [t.rsplit("/", 1)[1] for t, _ in lines]
+    assert {"state", "event", "health"} <= set(kinds)
+    for (t, payload), kind in zip(lines, kinds):
+        messages.validate(kind, json.loads(payload))
+
+
+def test_live_windows_equal_batch_cleaned_windows(replay_setup):
+    """The gateway's windows are the training pipeline's windows (no train/serve skew)."""
+    raw, mdir, base = replay_setup
+    model = LoadedModel.from_dir(mdir)
+    baseline = load_baseline(base)
+    seen = []
+    model.predict = lambda w: (seen.append(w.copy()), P(False))[1]
+    gw = Gateway("A", "gw", model, baseline, Publisher(FakeClient(), "lab", "A"), HealthTracker("A", "gw"))
+    run_file(gw, raw, fast=True)
+
+    frames = list(FileSource(raw).frames())
+    ts = np.array([f.timestamp_us for f in frames])
+    amp = amplitudes(np.stack([f.iq for f in frames]), [f.first_word_invalid for f in frames])
+    _, r = resample_uniform(ts, amp)
+    batch = sliding_windows(clean(r, baseline), 200, 25)
+    assert len(seen) >= len(batch) - 1
+    assert np.allclose(np.stack(seen), batch[:len(seen)], atol=1e-5)
+
+
+def test_router_model_follows_one_shape(replay_setup, tmp_path):
+    import shutil
+
+    raw, mdir, base = replay_setup
+    rdir = tmp_path / "router-model"
+    shutil.copytree(mdir, rdir)
+    meta = json.loads((rdir / "meta.json").read_text())
+    (rdir / "meta.json").write_text(json.dumps({**meta, "link_mode": "router"}))
+    client = FakeClient()
+    gw = Gateway("A", "gw", LoadedModel.from_dir(rdir), load_baseline(base),
+                 Publisher(client, "lab", "A"), HealthTracker("A", "gw"))
+    assert gw.follower is not None
+    run_file(gw, raw, fast=True)
+    # The simulator has one shape: after the 2 s warm-up every frame is used.
+    assert gw.follower.ready and gw.windows > 100
+    assert [e["type"] for e in client.of("event")][:1] == ["occupancy_changed"]
+    gw.on_disconnect()
+    assert not gw.follower.ready
+
+
+def test_model_checks_rate(replay_setup, tmp_path):
+    import shutil
+
+    _, mdir, _ = replay_setup
+    bad = tmp_path / "bad"
+    shutil.copytree(mdir, bad)
+    meta = json.loads((bad / "meta.json").read_text())
+    (bad / "meta.json").write_text(json.dumps({**meta, "rate_hz": 50}))
+    with pytest.raises(ValueError, match="100 Hz"):
+        LoadedModel.from_dir(bad)

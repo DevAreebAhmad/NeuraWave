@@ -4,27 +4,34 @@
         --model models/rf-occupancy-20261218-01 \\
         --baseline data/sessions/A-20261220-baseline --mqtt localhost:1883
     uv run nw-gateway --room A --file data/sessions/A-20261215-S01-03/raw.nwraw \\
-        --model models/<id> --baseline <baseline> [--fast]
+        --model models/<id> --baseline <baseline>              # real-time replay
+    uv run nw-gateway ... --file <raw.nwraw> --fast --dry-run   # fast, prints messages
 
-Per frame: amplitude (``subcarriers.amplitudes``) -> ``StreamWindower(200, 25)``
--> each window cleaned with ``preprocess.clean()`` as in training -> model ->
+Per frame: amplitude (``subcarriers.amplitudes``) -> in router mode only frames
+of the shape training kept (``sessions.ShapeFollower``) -> the model's
+``CleanWindower``: 100 Hz grid on the receiver clock, ``preprocess.clean()``,
+200/25 windows, the same code that built the training windows -> model ->
 majority of 3 windows -> 3 s occupancy hold -> MQTT. ``state`` on every change
 and at least every 5 s, ``event`` for ``occupancy_changed`` and ``visit_ended``,
-``health`` every 2 s, all built with ``neurawave.messages``.
+``health`` every 2 s from ``neurawave.health.HealthTracker``, all built with
+``neurawave.messages``.
 
 Never crashes on a lost receiver or broker: an unplugged board keeps ``health``
-going with ``receiver_online: false`` and is retried every 2 s; the MQTT client
-reconnects by itself and queues QoS 1 messages meanwhile.
+going with ``receiver_online: false`` and is retried every 2 s, and the stream,
+votes and shape tracking restart cleanly; the MQTT client reconnects by itself
+and queues QoS 1 messages meanwhile.
 
-``--file`` replays a recording at its own speed (for the dashboard), or with
-``--fast`` as fast as possible on a clock taken from the receiver timestamps
-(for tests). Latency from frame arrival to publish is logged (PER-1).
+``--fast`` replays on a virtual clock from the receiver timestamps, which runs
+ahead of the wall clock, so it is only allowed with ``--dry-run`` (messages go to
+stdout, never to a broker where future timestamps would block real states).
+Latency from frame arrival to publish is logged as a rolling summary (PER-1).
 """
 from __future__ import annotations
 
 import argparse
 import logging
 import socket
+import sys
 import threading
 import time
 from collections import deque
@@ -34,87 +41,41 @@ from pathlib import Path
 import numpy as np
 
 from neurawave import messages
-from neurawave.frame import CsiFrame, LinkStats
+from neurawave.frame import CsiFrame
 from neurawave.gateway.model import LoadedModel, Prediction
 from neurawave.gateway.occupancy import OccupancyTracker
+from neurawave.health import HealthTracker
 from neurawave.preprocess import Baseline
 from neurawave.subcarriers import LLTF_IQ_LEN, amplitudes
-from neurawave.windows import HOP, WINDOW, StreamWindower
 
 log = logging.getLogger("nw-gateway")
 HEALTH_EVERY_S = 2.0
 STATE_EVERY_S = 5.0
 RETRY_S = 2.0
-
-
-# --- health -------------------------------------------------------------------
-
-class InterimHealthTracker:
-    """Stand-in with the interface of Areeb's ``health.HealthTracker`` (task A6).
-
-    Used only while ``neurawave.health`` is not merged; delete it then. Rate over
-    the last second, loss from ``LinkStats``, offline after a disconnect or 3 s
-    without frames.
-    """
-
-    def __init__(self, room: str, gateway_id: str) -> None:
-        self.room, self.gateway_id = room, gateway_id
-        self.link = LinkStats()
-        self.arrivals: deque[float] = deque()
-        self.last: CsiFrame | None = None
-        self.online = False
-        self.crc_errors = 0
-
-    def on_frame(self, frame: CsiFrame) -> None:
-        self.link.update(frame.seq)
-        self.arrivals.append(frame.host_time)
-        self.last, self.online = frame, True
-
-    def on_disconnect(self) -> None:
-        self.online = False
-
-    def message(self, now: float | None = None) -> dict:
-        now = time.time() if now is None else now
-        while self.arrivals and self.arrivals[0] < now - 1.0:
-            self.arrivals.popleft()
-        last_ts = self.last.host_time if self.last else None
-        online = self.online and last_ts is not None and now - last_ts <= 3.0
-        return messages.health(
-            self.room, gateway_id=self.gateway_id, receiver_online=online,
-            packet_rate=float(len(self.arrivals)) if online else 0.0,
-            loss_ratio=self.link.loss_ratio, rssi=self.last.rssi if self.last else None,
-            channel=self.last.channel if self.last else None, crc_errors=self.crc_errors,
-            last_frame_ts=round(last_ts, 3) if last_ts is not None else None, ts=now)
-
-
-def make_health_tracker(room: str, gateway_id: str):
-    try:
-        from neurawave.health import HealthTracker  # Areeb, task A6
-    except ImportError:
-        log.warning("neurawave.health not available yet; using the interim health tracker")
-        return InterimHealthTracker(room, gateway_id)
-    return HealthTracker(room, gateway_id)
+LATENCY_LOG_EVERY_S = 60.0
+LATENCY_KEEP = 1000  # windows in the rolling latency summary
 
 
 # --- baseline -----------------------------------------------------------------
 
 def load_baseline(path: str | Path) -> Baseline:
-    """A baseline session folder (needs ``neurawave.sessions``) or a ``.npz`` saved
-    with ``Baseline.save``. The session baseline is ``Baseline.fit`` on the raw
-    amplitude of the day's empty-room recording, as in training (interfaces 3.4)."""
+    """A baseline session folder, or a ``.npz`` saved with ``Baseline.save``.
+    The session baseline is computed exactly as in training
+    (``ml.dataset.session_baseline`` when present, else the same rule here)."""
     path = Path(path)
     if path.suffix == ".npz":
         return Baseline.load(path)
-    try:
-        from neurawave.sessions import load_session, read_amplitude
-    except ImportError as exc:
-        raise SystemExit("--baseline <session folder> needs neurawave.sessions (Areeb, task A2). "
-                         "Until it is merged pass a .npz made with Baseline.save().") from exc
+    from neurawave.sessions import load_session, read_amplitude
+
     s = load_session(path)
     if not s.is_baseline:
         raise SystemExit(f"{path} is not a baseline session")
-    _, amp = read_amplitude(s)
-    return Baseline.fit(amp)
+    try:
+        from neurawave.ml.dataset import session_baseline
+    except ImportError:  # dataset module lands with B5; identical rule
+        _, amp = read_amplitude(s)
+        return Baseline.fit(amp)
+    return session_baseline(s)
 
 
 # --- MQTT ---------------------------------------------------------------------
@@ -132,6 +93,22 @@ class Publisher:
                                 qos=qos, retain=retain)
         except Exception as exc:  # a broken client must not stop the gateway
             log.warning("publish %s failed: %s", kind, exc)
+
+
+class PrintClient:
+    """``--dry-run``: prints ``topic payload`` lines instead of publishing."""
+
+    def __init__(self, out=None) -> None:
+        self.out = out or sys.stdout
+
+    def publish(self, topic, payload, qos, retain):
+        print(topic, payload.decode("utf-8"), file=self.out, flush=True)
+
+    def loop_stop(self):
+        pass
+
+    def disconnect(self):
+        pass
 
 
 def mqtt_client(address: str, client_id: str):
@@ -156,38 +133,63 @@ class Gateway:
     replays can run on a virtual clock. Thread-safe (a ticker thread calls ``tick``)."""
 
     def __init__(self, room: str, gateway_id: str, model: LoadedModel, baseline: Baseline | None,
-                 publisher: Publisher, health) -> None:
-        if model.needs_baseline and baseline is None:
-            raise ValueError(f"{model.model_id} was trained with a baseline; pass --baseline")
+                 publisher: Publisher, health: HealthTracker) -> None:
         self.room, self.gateway_id = room, gateway_id
         self.model, self.baseline, self.pub, self.health = model, baseline, publisher, health
+        self.windower = model.windower(baseline)  # raises if a needed baseline is missing
+        self.follower = None
+        if model.link_mode == "router":
+            from neurawave.sessions import ShapeFollower
+            self.follower = ShapeFollower(baseline.reference if baseline is not None else None)
         self.tracker = OccupancyTracker()
-        self.windower = StreamWindower(WINDOW, HOP)
         self.lock = threading.Lock()
         self.last_health = self.last_state = float("-inf")
-        self.latency_ms: list[float] = []
+        self.latency_ms: deque[float] = deque(maxlen=LATENCY_KEEP)
+        self.last_latency_log = float("-inf")
         self.windows = 0
         self.decoder = None  # the source's FrameDecoder, for CRC error counts
+        self._clock_reset()
+
+    def _clock_reset(self) -> None:
+        self._ts_prev: int | None = None
+        self._ts_wraps = 0
+        self._ts_first = 0
+
+    def _frame_seconds(self, ts_us: int) -> float:
+        """Receiver time in seconds since the first frame of this stream, unwrapped
+        like ``preprocess.unwrap_timestamps`` (training uses the same clock)."""
+        if self._ts_prev is None:
+            self._ts_first = ts_us
+        elif ts_us < self._ts_prev:
+            self._ts_wraps += 1 << 32
+        self._ts_prev = ts_us
+        return (ts_us + self._ts_wraps - self._ts_first) / 1e6
 
     def on_frame(self, frame: CsiFrame, now: float) -> None:
+        arrived = time.perf_counter()
         with self.lock:
-            if len(frame.iq) < LLTF_IQ_LEN:
-                return
             frame.host_time = now
-            self.health.on_frame(frame)
-            amp = amplitudes(frame.iq[None], [frame.first_word_invalid])[0]
-            for w in self.windower.push(amp):
-                started = time.perf_counter()
-                pred = self.model.predict(self.model.clean_window(w, self.baseline))
-                self._apply(pred, now)
-                self.windows += 1
-                self.latency_ms.append(1000 * (time.perf_counter() - started))
+            self.health.on_frame(frame, now)
+            if len(frame.iq) >= LLTF_IQ_LEN:
+                amp = amplitudes(frame.iq[None], [frame.first_word_invalid])[0]
+                t_s = self._frame_seconds(frame.timestamp_us)
+                if self.follower is None or self.follower.accept(amp):
+                    for window, _start in self.windower.push(t_s, amp):
+                        pred = self.model.predict(window)
+                        self._apply(pred, now)
+                        self.windows += 1
+                        self.latency_ms.append(1000 * (time.perf_counter() - arrived))
             self._tick(now)
 
     def on_disconnect(self) -> None:
+        """Receiver lost: restart the stream so nothing joins across the gap."""
         with self.lock:
             self.health.on_disconnect()
-            self.windower = StreamWindower(WINDOW, HOP)  # never join windows across a gap
+            self.windower.reset()
+            if self.follower is not None:
+                self.follower.reset()
+            self.tracker.reset_votes()
+            self._clock_reset()
 
     def tick(self, now: float) -> None:
         with self.lock:
@@ -210,23 +212,29 @@ class Gateway:
 
     def _tick(self, now: float) -> None:
         if now - self.last_health >= HEALTH_EVERY_S:
-            if self.decoder is not None and hasattr(self.health, "crc_errors"):
-                self.health.crc_errors = self.decoder.crc_errors
+            if self.decoder is not None:
+                self.health.on_crc_errors(self.decoder.crc_errors)
             self.pub.send("health", self.health.message(now))
             self.last_health = now
         if self.tracker.occupancy is not None and now - self.last_state >= STATE_EVERY_S:
             self._send_state(now)
+        if now - self.last_latency_log >= LATENCY_LOG_EVERY_S:
+            if self.latency_ms:
+                log.info(self.latency_summary())
+            self.last_latency_log = now
 
     def latency_summary(self) -> str:
-        """Processing time per window, from the last frame of a window arriving to
-        its result being published. Add the window's own 2 s span and the hop for
-        the end-to-end delay of a change."""
+        """Processing time per window over the last ``LATENCY_KEEP`` windows, from
+        the frame that completed it arriving to its result being published. The
+        end-to-end delay of a change adds the cleaning look-ahead
+        (``windower.context`` frames), the window span and the smoothing/hold."""
         if not self.latency_ms:
             return "latency: no windows processed"
         a = np.asarray(self.latency_ms)
-        return (f"latency over {len(a)} windows: median {np.median(a):.1f} ms, "
-                f"p95 {np.percentile(a, 95):.1f} ms, max {a.max():.1f} ms "
-                f"(PER-1 target: classified within 2000 ms)")
+        look = 1000 * self.windower.context / self.windower.rate_hz
+        return (f"latency over last {len(a)} windows: median {np.median(a):.1f} ms, "
+                f"p95 {np.percentile(a, 95):.1f} ms, max {a.max():.1f} ms, plus {look:.0f} ms "
+                f"cleaning look-ahead (PER-1 target: classified within 2000 ms)")
 
 
 def receiver_clock(frames: Iterable[CsiFrame], start: float):
@@ -293,21 +301,28 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--site", default="lab")
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--port", help="receiver serial port, e.g. /dev/ttyACM0 or COM3")
-    src.add_argument("--file", help="replay a .nwraw recording")
-    ap.add_argument("--fast", action="store_true", help="with --file: replay as fast as possible")
+    src.add_argument("--file", help="replay a .nwraw recording in real time")
+    ap.add_argument("--fast", action="store_true",
+                    help="with --file and --dry-run: replay as fast as possible")
+    ap.add_argument("--dry-run", action="store_true", help="print messages instead of publishing")
     ap.add_argument("--model", required=True, help="models/<model_id>")
     ap.add_argument("--baseline", help="baseline session folder or Baseline .npz")
     ap.add_argument("--mqtt", default="localhost:1883")
     ap.add_argument("--gateway-id", default=f"gw-{socket.gethostname()}")
     a = ap.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    if a.fast and not (a.file and a.dry_run):
+        ap.error("--fast needs --file and --dry-run: its clock runs ahead of real time, and "
+                 "future timestamps would make the server ignore the next real states")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s",
+                        stream=sys.stderr)
 
     model = LoadedModel.from_dir(a.model)
     baseline = load_baseline(a.baseline) if a.baseline else None
-    client = mqtt_client(a.mqtt, f"{a.gateway_id}-{a.room}")
+    client = PrintClient() if a.dry_run else mqtt_client(a.mqtt, f"{a.gateway_id}-{a.room}")
     gw = Gateway(a.room, a.gateway_id, model, baseline, Publisher(client, a.site, a.room),
-                 make_health_tracker(a.room, a.gateway_id))
-    log.info("room %s, model %s, publishing to %s", a.room, model.model_id, a.mqtt)
+                 HealthTracker(a.room, a.gateway_id))
+    log.info("room %s, model %s (%s mode), %s", a.room, model.model_id, model.link_mode,
+             "dry run" if a.dry_run else f"publishing to {a.mqtt}")
     try:
         if a.file:
             run_file(gw, a.file, a.fast)

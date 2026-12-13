@@ -1,7 +1,10 @@
 """Load a trained model from ``models/<model_id>/`` and classify one window (M5 FE-1).
 
 Follows ``meta.json`` (interfaces section 4) so the gateway prepares each window
-exactly as training did: same cleaning, same feature set, same dropped columns.
+exactly as training did: ``windower()`` returns the same ``CleanWindower``
+(100 Hz resampling, cleaning settings, baseline) that built the training
+windows, ``link_mode`` says whether to follow one router shape, and
+``predict()`` uses the same feature set and dropped columns.
 """
 from __future__ import annotations
 
@@ -12,7 +15,8 @@ from pathlib import Path
 import numpy as np
 
 from neurawave.features import FEATURE_SET, extract_features, feature_names
-from neurawave.preprocess import Baseline, clean
+from neurawave.preprocess import Baseline
+from neurawave.windows import CleanWindower
 
 
 @dataclass(frozen=True)
@@ -47,6 +51,10 @@ class LoadedModel:
                              "occupancy or activity model")
         if (meta["window"], meta["hop"], meta["n_subcarriers"]) != (200, 25, 52):
             raise ValueError(f"{path}: window/hop/subcarriers do not match the gateway (200/25/52)")
+        if meta.get("rate_hz") != 100:
+            raise ValueError(f"{path}: rate_hz {meta.get('rate_hz')!r}; the gateway resamples to 100 Hz")
+        if meta.get("link_mode", "pair") not in ("pair", "router"):
+            raise ValueError(f"{path}: unknown link_mode {meta['link_mode']!r}")
         if meta["input"].startswith("features:") and meta["input"] != f"features:{FEATURE_SET}":
             raise ValueError(f"{path}: trained on {meta['input']}, this code computes {FEATURE_SET}")
         if meta["input"] != "raw" and not meta["input"].startswith("features:"):
@@ -61,16 +69,21 @@ class LoadedModel:
     def needs_baseline(self) -> bool:
         return bool(self.preprocess and self.preprocess.get("baseline"))
 
-    def clean_window(self, window: np.ndarray, baseline: Baseline | None) -> np.ndarray:
-        """``preprocess.clean()`` with the training settings; unchanged if the model
-        was trained without cleaning (``preprocess: null``)."""
-        if not self.preprocess:
-            return np.asarray(window, dtype=np.float32)
+    @property
+    def link_mode(self) -> str:
+        """``router`` if trained on router-mode sessions: follow one channel shape live."""
+        return self.meta.get("link_mode", "pair")
+
+    def windower(self, baseline: Baseline | None) -> CleanWindower:
+        """The training pipeline: resample to 100 Hz, clean as ``meta.preprocess``
+        says (nothing if ``preprocess`` is null), 200/25 windows."""
         if self.needs_baseline and baseline is None:
-            raise ValueError("this model was trained with a baseline; pass --baseline")
-        return clean(window, baseline if self.needs_baseline else None,
-                     hampel_half_window=self.preprocess.get("hampel_half_window", 5),
-                     smooth=self.preprocess.get("smooth", 5))
+            raise ValueError(f"{self.model_id} was trained with a baseline; pass --baseline")
+        p = self.preprocess or {}
+        return CleanWindower(baseline if self.needs_baseline else None, clean=bool(self.preprocess),
+                             rate_hz=float(self.meta["rate_hz"]), size=self.meta["window"],
+                             hop=self.meta["hop"], hampel_half_window=p.get("hampel_half_window", 5),
+                             smooth=p.get("smooth", 5))
 
     def predict(self, window: np.ndarray) -> Prediction:
         """One cleaned ``(200, 52)`` window -> prediction."""
