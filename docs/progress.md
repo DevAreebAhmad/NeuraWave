@@ -24,6 +24,20 @@ Tests: 181 passing (1 more skipped without TensorFlow) (`uv run pytest`).
 
 ## Done
 
+### 2026-12-13 (night): occupancy RF with clean negatives (Abdul) - development data
+- All 6 room A sessions (router mode). Per Areeb, A-20261213-baseline, S01-01
+  and S01-02 had a second person asleep in the room: `--not-vacant
+  A-20261213-S01-01,A-20261213-S01-02` drops their `empty` windows, so the only
+  negatives are the clean empty segments of A-20261212-S01-01 and
+  A-20261213-S00-01 (470 windows against 5972 occupied).
+- Run `reports/results/20261213-2351-rf-roomA-router/` (ROUTER-MODE DATA, not
+  a result; no occupancy accuracy goes in the report or the slides).
+  Leave-one-session-out still recognises 0 of 470 empty-room windows: the
+  finding from the first run stands, and 2 minutes of empty room are too few.
+- Demo model: `models/rf-occupancy-20261213-02` (trained on all sessions with
+  the clean negatives). Replay of A-20261212-S01-01 (in-sample, pipeline demo
+  only): vacant at about 64 s during the empty segment, occupied again at 141 s.
+
 ### 2026-12-13: Room A recordings and packet-loss test (Areeb)
 - Firmware: the router-mode ping no longer waits for each reply
   (`timeout_ms = interval`). A busy router (pearl10, RTT ~250 ms) cut the rate
