@@ -58,7 +58,8 @@ def evaluate(y_true: Sequence, y_pred: Sequence, classes: Sequence[str], *,
 
 def leave_one_group_out_predict(make_model: Callable[[], object], X: np.ndarray, y: np.ndarray,
                                 groups: Sequence[str], fit_groups: Sequence[str] | None = None,
-                                proba: bool = False) -> tuple[np.ndarray, list[dict]]:
+                                proba: bool = False, train_only: Sequence[str] = (),
+                                ) -> tuple[np.ndarray, list[dict]]:
     """Out-of-fold predictions: each group is predicted by a model that never saw it.
 
     ``make_model()`` must return a fresh, unfitted estimator. No tuning happens
@@ -67,14 +68,19 @@ def leave_one_group_out_predict(make_model: Callable[[], object], X: np.ndarray,
     ``model.fit(X, y, groups=...)`` so a model can carve a grouped validation set
     out of its training data (early stopping), never out of the test group.
     With ``proba=True`` the first value is ``(n, n_classes)`` class probabilities.
+    Groups in ``train_only`` (e.g. empty-room sessions, which belong to no
+    subject) are always in training and never a test fold; their rows keep
+    prediction -1 (probabilities 0), so score only rows with ``pred >= 0``.
     """
-    from sklearn.model_selection import LeaveOneGroupOut
-
     groups = np.asarray(groups)
     pred = np.full(len(y), -1, dtype=np.int64)
     probs = np.zeros((len(y), int(np.max(y)) + 1)) if proba else None
     folds = []
-    for train, test in LeaveOneGroupOut().split(X, y, groups):
+    for g in np.unique(groups):
+        if g in set(train_only):
+            continue
+        test = np.flatnonzero(groups == g)
+        train = np.flatnonzero(groups != g)
         model = make_model()
         if fit_groups is None:
             model.fit(X[train], y[train])

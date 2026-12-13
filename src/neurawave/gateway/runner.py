@@ -61,21 +61,17 @@ LATENCY_KEEP = 1000  # windows in the rolling latency summary
 def load_baseline(path: str | Path) -> Baseline:
     """A baseline session folder, or a ``.npz`` saved with ``Baseline.save``.
     The session baseline is computed exactly as in training
-    (``ml.dataset.session_baseline`` when present, else the same rule here)."""
+    (``ml.dataset.session_baseline``)."""
     path = Path(path)
     if path.suffix == ".npz":
         return Baseline.load(path)
-    from neurawave.sessions import load_session, read_amplitude
+    from neurawave.ml.dataset import session_baseline  # the same baseline as training
+    from neurawave.sessions import load_session
 
-    s = load_session(path)
-    if not s.is_baseline:
-        raise SystemExit(f"{path} is not a baseline session")
     try:
-        from neurawave.ml.dataset import session_baseline
-    except ImportError:  # dataset module lands with B5; identical rule
-        _, amp = read_amplitude(s)
-        return Baseline.fit(amp)
-    return session_baseline(s)
+        return session_baseline(load_session(path))
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
 
 
 # --- MQTT ---------------------------------------------------------------------
